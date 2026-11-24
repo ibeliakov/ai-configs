@@ -197,7 +197,7 @@ import CollapsibleSettingsRow from 'templates/CollapsibleSettingsRow';
 
 - Props: `title`, `summary` (strings), `invalid?`, `className?` (on the outer element), `children`.
 - Starts open. The header is one `button` with `aria-expanded` and `aria-controls`; a folded body gets the `hidden` attribute, so its fields stay mounted and keep their values.
-- `invalid` paints the title and summary red and opens the row each time it turns `true`, so an error is never left inside a folded row.
+- `invalid` paints the title and summary red and opens a folded row when it changes from `false` to `true`. The header still folds an invalid row, and it stays folded while `invalid` stays `true`: a new error message alone does not reopen it, only `invalid` going back to `false` and then to `true` again.
 - The summary is one line cut with an ellipsis, the full text in its `title` attribute. Summary helpers of the builder rows: `summarizeStyleAndFormats`, `summarizeIntroOutro`, `formatDeadlineDays` (`helpers/recordedInterviews/`).
 - Rows divide themselves with a bottom border, none after the last one.
 

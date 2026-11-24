@@ -118,7 +118,7 @@ Vitest with jsdom and Testing Library: `vitest.config.mts`, setup in `src/setupT
 | `npm run test:coverage` | Every test with v8 coverage of `src/**` and `components/**` |
 
 - A test sits next to the code it covers as `<name>.test.ts` / `<name>.test.tsx`, under `src/`, `components/` or `page_helpers/`: `vitest.config.mts` picks tests up only there.
-- Import `describe`, `it`, `expect` and `vi` from `vitest` in every test file: there are no globals, and `next build` type-checks test files too (`tsconfig.json` includes them; do not exclude them).
+- Import from `vitest`, explicitly, the APIs each test file uses (such as `describe`, `it`, `expect`, `vi`), and no others: there are no globals, `next build` type-checks test files too (`tsconfig.json` includes them; do not exclude them), and an unused import fails ESLint.
 - Path aliases (`@src/…`, `@components/…`) and bare imports resolve through `vite-tsconfig-paths`, as in the app.
 - The setup gives every test the `@testing-library/jest-dom` matchers, an IndexedDB (`fake-indexeddb`), a `window.matchMedia` stub and `cleanup()` after each test. Styles are not processed (`css: false`).
 - Mock a module with `vi.mock('@src/…', () => ({ … }))` and `vi.mocked(fn)`, as in `src/helpers/mediaAccessGuide.test.ts`.
