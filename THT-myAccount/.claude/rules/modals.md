@@ -408,5 +408,7 @@ Formatting note: one JSX attribute per line — the project's `.prettierrc` sets
 - Build the footer button row with a raw flex `<div>` — use `ElementsBox`
 - Re-add modal header/footer borders — `AppComponent.scss:1105-1141` strips them project-wide
   and sets the body/header/footer padding
-- Hardcode colors or spacing — take them from `assets/styles/custom/variables`
+- Hardcode colors — take them from `assets/styles/custom/variables`. Spacing is the exception:
+  that file has no spacing variables, so margins, paddings and gaps are plain px, as in
+  `CountersignOfferModal.module.scss`
 - Override AntD modal styles inline — use a `.module.scss` class with `:global(.ant-modal-…)`

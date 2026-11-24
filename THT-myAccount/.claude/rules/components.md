@@ -175,6 +175,32 @@ Before writing custom logic — check if Ant Design already covers it:
 | Dynamic form fields | `Form.List` | `useState` + `.map()` |
 | Validation | `Form` `rules` | Manual checks in `onChange` |
 
+## Shared templates
+
+### Collapsible settings row — `templates/CollapsibleSettingsRow`
+
+A settings section with a title, a one-line summary and a body that folds: the interview settings of the recorded interview builder (style and formats, intro and outro, deadline, review) are a stack of these rows.
+
+```typescript
+import CollapsibleSettingsRow from 'templates/CollapsibleSettingsRow';
+
+<CollapsibleSettingsRow
+  invalid={!!error}
+  summary={formatDeadlineDays(draft.deadline_days)}
+  title="Deadline"
+>
+  <Form.Item help={error} validateStatus={error ? 'error' : undefined}>
+    …
+  </Form.Item>
+</CollapsibleSettingsRow>
+```
+
+- Props: `title`, `summary` (strings), `invalid?`, `className?` (on the outer element), `children`.
+- Starts open. The header is one `button` with `aria-expanded` and `aria-controls`; a folded body gets the `hidden` attribute, so its fields stay mounted and keep their values.
+- `invalid` paints the title and summary red and opens the row each time it turns `true`, so an error is never left inside a folded row.
+- The summary is one line cut with an ellipsis, the full text in its `title` attribute. Summary helpers of the builder rows: `summarizeStyleAndFormats`, `summarizeIntroOutro`, `formatDeadlineDays` (`helpers/recordedInterviews/`).
+- Rows divide themselves with a bottom border, none after the last one.
+
 ## Exports
 
 Default export from `ComponentName.tsx`, re-exported through `index.ts`.

@@ -473,6 +473,129 @@ Rules:
 
 ---
 
+## Recorded interviews (`helpers/recordedInterviews/`)
+
+One-way interview redesign, recorded answers (epic 45130). Contract: THT-docs `docs/api/recorded-interviews.md`, base path `/api/v2/myaccount/recorded-interviews`. Pure, no React; the types come from `store/slices/recordedInterviewDefinitions/types` and `store/slices/recordedInterviewTemplates/types`. A screen renders the redesign only when `useRecordedInterviewRedesignEnabled().enabled` (see Hooks); otherwise today's flow runs untouched.
+
+### `errors.ts`
+Reading a failed recorded-interview request. Branch on the parsed code, never on the toast alone.
+
+| Export | Purpose |
+|--------|---------|
+| `getRecordedInterviewError(error)` | `{ status, code, message, fieldErrors, currentVersion }` from the axios response: `data.code`, `data.full_message` / `data.message` / a `result_text` other than `failure` and `Success`, `data.field_errors` (`{ field, message, code }`), `data.current_version`. An axios error without a response gives empty fields; anything that is not an axios error gives `null` |
+| `RECORDED_INTERVIEW_ERROR_CODES`, `RecordedInterviewErrorCode` | The codes the API sends. `VERSION_CONFLICT` → refetch and tell the user the item changed; `REDESIGN_OFF` → message and back to today's flow; `INVALID_INPUT` / `SETTINGS_CONFLICT` → `fieldErrors` shown at the field |
+| `getRecordedInterviewCodeMessage(code)` | Our copy of a code from `RECORDED_INTERVIEW_ERROR_MESSAGES` (assets and uploads, not found, storage, reused request id, assignment codes); `null` for a code without copy |
+| `getRecordedInterviewErrorMessage(error)` | The code's copy, else the server message, else `''` |
+| `fieldErrorsByPath(fieldErrors)` | `fieldErrors` → `{ [field]: message }`, the first message of each path kept |
+| `joinUniqueErrorMessages(errors)` | The non-empty messages of a `{ key: message }` map without duplicates, joined with a space: one line for the field errors that have no field on the screen (the builder's `otherErrors` from `splitDraftFieldErrors`) |
+
+### `pendingBackend.ts`, `devMocks.ts`
+Features the UI is built for but the backend does not serve yet. `RecordedInterviewPendingFeature`: `followups`, `preview`, `unassign`, `allow_formats`, `downloads`, `retry_processing`, `summary`; `RECORDED_INTERVIEW_PENDING_BACKEND` holds the flag of each, set to `false` when its endpoint ships. Media, attachments, templates, no deadline and recorded voice are live and use no dev mocks.
+
+| Export | Purpose |
+|--------|---------|
+| `isRecordedInterviewFeatureAvailable(feature)` | `true` when the backend serves the feature or dev mocks are on: the UI of a pending feature renders only behind it |
+| `isRecordedInterviewFeaturePending(feature)` | The flag itself |
+| `areRecordedInterviewDevMocksEnabled()` | Dev build only (`import.meta.env.DEV`) and `localStorage` `recorded_interview_dev_mocks` (`RECORDED_INTERVIEW_DEV_MOCKS_KEY`) set to `1` |
+| `withRecordedInterviewDevMock(feature, request, fixture)` | The only way a pending feature reaches the network (`devMocks.ts`): runs `request` once the feature is no longer pending; while it is pending, returns `fixture()` after 300 ms with dev mocks on and throws `Error('PENDING_BACKEND')` (`RECORDED_INTERVIEW_PENDING_BACKEND_ERROR`) otherwise |
+
+### `definitionDraft.ts`
+The builder's editable copy of a definition, `BuilderDraft`. Questions and options carry a client `key` (uuid) for React keys, drag and field errors; positions come from the order.
+
+| Export | Purpose |
+|--------|---------|
+| `definitionToDraft(definition, jobPostId)` | A definition → draft, questions and options sorted by `position`. `null` → a new draft: recorded video, review before submit on, deadline `NEW_DEFINITION_DEADLINE_DAYS` (14), one empty open question |
+| `draftToDefinitionPayload(draft)` / `getDraftSnapshot(draft)` | Draft → definition with `position` from the order / its JSON, compared to detect unsaved changes |
+| `copyDefinitionAsDraft(definition, jobPostId)` | Another interview or a template as a draft: definition id, version, question ids and option ids are dropped; video asset ids, attachments and the legacy video links (`intro_video_url`, `outro_video_url`, `question_video_url`) are kept. *Use a template* replaces the whole draft with it, name included, and keeps the edited interview's id, version and job; the save then sends `source_interview_template_id` or `source_interview_definition_id` with the legacy links exactly as the source has them |
+| `createEmptyQuestionDraft(type = 'open')` / `createEmptyOptionDraft()` | A new question (multiple choice starts with two empty options) / option, with a fresh key |
+| `moveDraftQuestion(draft, from, to)` | Reorder; the same draft for a move that is out of range or changes nothing |
+| `hasQuestionVideo(question)` | The question has a video asset id or a legacy video link |
+| `getDraftConflicts(draft, capabilities)` | Settings that cannot go together, as `{ questionKey, kind, message }`: prep time with a question video (`prep_with_video`), prep time with tries other than 1 (`prep_with_tries`), a format the company does not offer (`format_not_offered`, `questionKey: null`). Conflicts are flagged and block Continue, never fixed silently |
+| `getBuilderBlockedReason(draft, conflicts, fieldErrors)` | The first reason Continue is disabled (no format, no question, no name, a deadline below 1 day, a question without text or with missing or empty options, a conflict, a field error); `null` when the draft can be submitted |
+| `summarizeQuestion(question)` | The collapsed question line: `Open answer · Min 1 min · 1 try · 30 sec prep · 1 attachment`, `Multiple choice · 3 options` |
+| `getQuestionFieldKey(questionKey, field?)` / `getOptionFieldKey(questionKey, optionKey, field?)` | Field-error keys by client key: `questions.<key>.text`, `questions.<key>.options.<key>.text` |
+| `mapFieldErrorsToDraft(fieldErrors, draft)` | Server paths (`definition.questions[1].options[0].text`) → those keys |
+| `splitDraftFieldErrors(fieldErrors, draft)` | `{ fieldErrors, otherErrors }`: errors on a field the builder edits, and the rest. `followup_limit` counts as editable only while `followups` is available |
+| `getFieldErrorUnder(fieldErrors, key)` / `omitFieldErrors(fieldErrors, prefixes, exactKeys?)` | The first error at or under a key / the map without the errors at or under the prefixes and at the exact keys (the same object when nothing matches), used when a field is edited |
+
+### `questionEditing.ts`
+Question text and answer type in the builder. A question's text is plain text with `{{token}}` shortcodes; the editor shows it as Quill HTML with token spans.
+
+| Export | Purpose |
+|--------|---------|
+| `questionTextToEditorHtml(text)` / `editorHtmlToQuestionText(html)` | Plain text (or the HTML of older flows) → editor HTML / editor HTML → plain text with NBSP as a space, trailing spaces of each line and the ends trimmed |
+| `questionTextToPlain(text)` | HTML stored by older flows → plain text; plain text is returned as is |
+| `normalizeQuestionText(text)` | The text after a round trip through the editor, as the builder saves it; imported questions go through it |
+| `questionTextToPreview(text)` | Tokens → `[Token name]` for a read-only line |
+| `QUESTION_TEXT_EXCLUDED_TOKENS` | Tokens a question cannot use: links, estimated length, signature, current year |
+| `getOpenQuestionSettings(question)` / `getOpenQuestionPatch(kept?)` / `getMultipleChoicePatch(keptOptions?)` | Switching the answer type: the open-answer settings to keep / the patch back to an open answer with them / the patch to multiple choice, filled up to `MULTIPLE_CHOICE_MIN_OPTIONS` (2) options, with the open-answer settings reset |
+| `getQuestionAttention(questionKey, conflicts, fieldErrors)` | The question's conflict message, else its first field error, else `null`: the marker on its row |
+| `QUESTION_OPTION_MAX_LENGTH` | 500 characters per answer option |
+
+### `format.ts`, `interviewSettings.ts`, `templateSummary.ts`
+Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`, Save as template):
+
+| Export | Purpose |
+|--------|---------|
+| `RECORDED_FORMAT_LABELS`, `formatRecordedFormats(formats)` | `Recorded video`, `Recorded voice`, joined with `, ` |
+| `QUESTION_TYPE_LABELS` | `Open answer`, `Multiple choice` |
+| `formatDeadlineDays(days)` | `14 days`, `1 day`; `No deadline` for `null` |
+| `RECORDED_FORMATS`, `toggleRecordedFormat(formats, format, checked)` | Formats in display order / the list after a checkbox change, always in that order (`interviewSettings.ts`) |
+| `summarizeStyleAndFormats(formats)` | `Recorded answers · Recorded video, Recorded voice` |
+| `summarizeIntroOutro(draft)` | `Intro text and video · Outro video`; `No intro or outro` |
+| `getTemplateNameFromInterview(name)` | The interview name cut to `TEMPLATE_NAME_MAX_LENGTH` (200), the default template name (`templateSummary.ts`) |
+| `summarizeTemplateContents(draft)` | What a template saved from the draft keeps, one line each: questions with their settings, answer formats, intro and outro video, question videos, attachments, deadline, review before submitting |
+
+### `dueDate.ts`
+Due date of a sent interview:
+
+| Export | Purpose |
+|--------|---------|
+| `getRecruiterTimeZone()` | The browser's zone when it is valid, else `UTC` (`FALLBACK_RECRUITER_TIME_ZONE`) |
+| `isDueDateSelectable(date, now)` | Only days after today, compared as `YYYY-MM-DD` |
+| `defaultSendDueDate(currentDueDate, deadlineDays, now)` | The current due date while it is still selectable, else today plus the interview's deadline days, else `null` (no deadline) |
+| `toDueDatePayload(date)` | `YYYY-MM-DD` |
+
+### `builderAssets.ts`
+Intro, outro and question videos (MP4, WebM) and question attachments (PDF, PNG, JPEG, narrowed by the types the server allows):
+
+| Export | Purpose |
+|--------|---------|
+| `RECORDED_INTERVIEW_VIDEO_ACCEPT` | `.mp4,.webm` for the file input |
+| `getVideoFileError(file, maxBytes)` / `getAttachmentFileError(file, maxBytes, contentTypes)` | The check before an upload: the extension decides the type, a reported MIME type that contradicts it is rejected (`audio/webm` counts as `video/webm`; an empty or `application/octet-stream` type is not checked), then the size; `null` when the file is fine |
+| `getAssetContentType(file)` | The content type to send: by extension, else the reported type, else `application/octet-stream` |
+| `getRecordedVideoFile(blob)` | A recording → `recording.webm` (or `recording.mp4` for an MP4 blob) |
+| `isRecordingStreamLive(stream)` | The camera stream still has a live video track |
+| `revokeLocalPreviewUrl(url)` | Revokes `blob:` URLs only |
+| `isPreviewExpired(expiresAt)` | A signed preview URL is past its `expires_at` |
+| `getAssetErrorCodeMessage(errorCode)` | Copy of an asset's processing `error_code` (`FILE_MISMATCH`, `INVALID_SIGNATURE`, `INVALID_ATTACHMENT`, `INVALID_VIDEO`, `CONVERSION_FAILED`), a generic text otherwise |
+| `getRecordedInterviewAssetErrorMessage(error)` | A failed upload request: the code's copy, else the first field error, else the server message, else a generic text |
+| `describeContentTypes(types)` / `formatMegabytes(bytes)` / `isImageContentType(type)` | `PDF, PNG or JPEG` / `25 MB` / `image/*` |
+
+### `importedQuestions.ts`
+Questions brought into the builder from interview guides and Kingsley:
+
+| Export | Purpose |
+|--------|---------|
+| `toImportedGuides(prefix, sources)` | Guide sources → `{ key, name, description, questions }` for the picker: the name is `template_name`, else `interview_name`, else `Untitled guide`; a guide that is not a template is described by its job title; empty questions and guides are dropped |
+| `guideQuestionsToDrafts(questions)` / `kingsleyQuestionsToDrafts(data)` | Picked texts / Kingsley's `interview_questions` sorted by `question_order` → new open questions, text through `normalizeQuestionText`, empty ones dropped |
+
+### `processingBuilder.ts`, `toDoCreatorState.ts`
+Round trips to the builder from screens that keep their own state, on top of `useOpenRecordedInterviewBuilder`:
+
+| Export | Purpose |
+|--------|---------|
+| `getProcessingBuilderEntry({ companyJobPostingId, definitionId, statusId, automationId, pathname })` | The builder entry from Processing: returns to `<pathname>?status_id=<id>` with `{ statusId, automationId }` as its context |
+| `readProcessingBuilderContext(result)` | That context from a builder result; `null` for a result of another origin |
+| `ONE_WAY_INTERVIEW_AUTOMATION_CODE` | `one_way_interview` |
+| `getToDoCreatorBuilderEntry(state, returnPath)` | The builder entry from the to-do list link creator, the creator's state serialised into the context |
+| `readToDoCreatorReturn(location, companyJobpostingId)` | `{ state, pickedInterviewId }` after the builder: the creator state, checked field by field (`null` when anything is off or the job differs), and the saved interview, else the one picked before |
+| `serializeToDoCreatorState(state)` / `restoreToDoCreatorState(value)` | The state as plain JSON / back, with the checks |
+
+Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode).
+
+---
+
 ## Hooks (`helpers/hooks/`)
 
 50+ custom hooks. Key ones:
@@ -494,6 +617,9 @@ Rules:
 | `useBeforeUnloadPrompt` | `hooks/useBeforeUnloadPrompt.ts` | Browser's native leave-page dialog on refresh or tab close while `when` is true; registers no listener otherwise |
 | `useResendCooldown` | `hooks/useResendCooldown.ts` | *Send again* lock counted from an absolute deadline: `{ isCoolingDown, secondsLeft, start(seconds?), reset }`. Used by the login code screen and the guest verification |
 | `useInertBackground` | `hooks/useInertBackground.ts` | `(layerRef, active)`: while `active`, the layer joins a module-level stack; every child of `document.body` that does not hold the top layer gets `inert` (elements that were already inert are never touched; children added to `body` while a layer is open are caught by a `MutationObserver` that is disconnected with the last layer), and the focus moves to the layer. When a layer closes, the page stays inert while another layer is open; closing the top layer moves the focus to the layer below, and closing the last one returns it to the element focused before the first. The layer must be portalled to `document.body` and focusable (`tabIndex={-1}`). Used by `templates/BlockingOverlay` (sc-47681) |
+| `useRecordedInterviewRedesignEnabled` | `hooks/useRecordedInterviewRedesignEnabled.ts` | `{ enabled, loading }` of the one-way interview redesign switch (company feature `ONE_WAY_INTERVIEW_REDESIGN`). `enabled` only in a company context whose feature rows hold the row of the current company (`selectCompanySelectedId`, else the company id of the URL); a company group is always `false`. Loads the features once per company and returns `loading: true` until they are settled for it. Every redesign entry point branches on it; when it is off, today's code path runs untouched |
+| `useOpenRecordedInterviewBuilder` | `hooks/useOpenRecordedInterviewBuilder.ts` | Returns `(entry) => void`, which pushes the interview builder (`PATH_RECORDED_INTERVIEW_BUILDER`, `/one-way-interview-builder/:company_jobposting_id?`) with the entry in `location.state`: `{ jobPostId, definitionId, mode: 'interview' \| 'template', from, returnPath, backLabel, context?, interviewTemplateId? }`. The builder reads it with `readRecordedInterviewBuilderEntry(location)` and leaves with `returnFromRecordedInterviewBuilder(history, entry, result)`, which pushes `returnPath` with `{ outcome: 'saved' \| 'cancelled', definitionId, isNew, from, context }`; the calling screen reads that with `readRecordedInterviewBuilderResult(location)`. `context` carries the caller's own state through the round trip (`helpers/recordedInterviews/processingBuilder.ts`, `toDoCreatorState.ts`) |
+| `useSortableMove` | `hooks/useSortableMove.ts` | `(ids, onMove)` → `{ sensors, onDragEnd }` for a `@dnd-kit` sortable list: pointer drag after 8 px and keyboard reordering, `onMove(from, to)` called with the indexes. `getSortableMove(ids, event)` is the pure part. Used by the builder's question list and answer options |
 
 Unsaved-changes guards live in `templates/UnsavedChanges`: `useUnsavedChangesScope()` + `UnsavedChangesProvider` create a nested scope that renders the shared `UnsavedChangesModal` (the `RouterPrompt` modal) for `scope.confirmDiscard(action)`; inputs call `useReportUnsavedChanges(isDirty)` (no-op outside a provider). Dirty means "value differs from the initial value", never "touched".
 

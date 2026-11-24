@@ -88,12 +88,11 @@ Use for all operations that need loading state in Redux:
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import ClientApi from 'helpers/ClientApi';
 import { handleError, runWithAccessData } from 'helpers/forActions';
-import { GetState } from 'interfaces/common';
 
 export const getItems = createAsyncThunk(
   'myDomain/getItems',
-  async (_, { getState, rejectWithValue }) =>
-    runWithAccessData(getState as GetState, async (access_data) => {
+  async (_, { rejectWithValue }) =>
+    runWithAccessData(async (access_data) => {
       try {
         const response = await ClientApi.get('/api/myaccount/items', {
           params: { ...access_data },
@@ -109,6 +108,7 @@ export const getItems = createAsyncThunk(
 
 Rules:
 - Always use `runWithAccessData` (not `runWithCompanyGroupId` — we are migrating away from it).
+- `runWithAccessData(fn)` takes one argument (`helpers/forActions.ts`): it reads the scope itself (`getEffectiveScope()`: the `/c/…` or `/cg/…` route, then the selected company or group) and calls `fn` with the access data. Without a company or group it shows the "Full authentication is required" notification and returns `undefined`. Never pass `getState` to it.
 - Write API URLs inline — do not extract them into constants. This makes it easier to find the failing action by URL in the network tab.
 - Always call `handleError(error)` before `rejectWithValue`.
 
@@ -119,8 +119,8 @@ Instead of module-level boolean flags (`busyQuery`) or loading guards in hooks (
 ```typescript
 export const getItems = createAsyncThunk(
   'myDomain/getItems',
-  async (_, { getState, rejectWithValue }) =>
-    runWithAccessData(getState as GetState, async (access_data) => {
+  async (_, { rejectWithValue }) =>
+    runWithAccessData(async (access_data) => {
       try {
         const response = await ClientApi.get('/api/myaccount/items', {
           params: { ...access_data },
@@ -151,7 +151,7 @@ export const postItemFavorite = async (
   item_id: number,
   favorite: boolean
 ): Promise<void> =>
-  runWithAccessData(store.getState as GetState, async (access_data) => {
+  runWithAccessData(async (access_data) => {
     await ClientApi.post('/api/myaccount/items/favorites', {
       ...access_data,
       item_id,

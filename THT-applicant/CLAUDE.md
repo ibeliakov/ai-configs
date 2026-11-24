@@ -104,6 +104,25 @@ jsxSingleQuote: false
 
 ESLint warns on `no-console` (only `console.error` / `console.warn` allowed), `@typescript-eslint/no-explicit-any`, `react-hooks/exhaustive-deps` and `@next/next/no-img-element`. Do not add new violations. `next build` runs ESLint, so any rule set to `error` must have zero violations.
 
+Lint the files you changed with `npx eslint <files>`. Never run `npm run lint` to check: it is `next lint --fix` and rewrites files. Type check: `npx tsc --noEmit`.
+
+## Tests
+
+Vitest with jsdom and Testing Library: `vitest.config.mts`, setup in `src/setupTests.ts`.
+
+| Command | Runs |
+|---|---|
+| `npm test` | Every test once (`vitest run`) |
+| `npx vitest run <files>` | The named test files only |
+| `npm run test:watch` | Watch mode |
+| `npm run test:coverage` | Every test with v8 coverage of `src/**` and `components/**` |
+
+- A test sits next to the code it covers as `<name>.test.ts` / `<name>.test.tsx`, under `src/`, `components/` or `page_helpers/`: `vitest.config.mts` picks tests up only there.
+- Import `describe`, `it`, `expect` and `vi` from `vitest` in every test file: there are no globals, and `next build` type-checks test files too (`tsconfig.json` includes them; do not exclude them).
+- Path aliases (`@src/…`, `@components/…`) and bare imports resolve through `vite-tsconfig-paths`, as in the app.
+- The setup gives every test the `@testing-library/jest-dom` matchers, an IndexedDB (`fake-indexeddb`), a `window.matchMedia` stub and `cleanup()` after each test. Styles are not processed (`css: false`).
+- Mock a module with `vi.mock('@src/…', () => ({ … }))` and `vi.mocked(fn)`, as in `src/helpers/mediaAccessGuide.test.ts`.
+
 ---
 
 ## Folder map
