@@ -510,6 +510,7 @@ The builder's editable copy of a definition, `BuilderDraft`. Questions and optio
 | `createEmptyQuestionDraft(type = 'open')` / `createEmptyOptionDraft()` | A new question (multiple choice starts with two empty options) / option, with a fresh key |
 | `moveDraftQuestion(draft, from, to)` | Reorder; the same draft for a move that is out of range or changes nothing |
 | `hasQuestionVideo(question)` | The question has a video asset id or a legacy video link |
+| `hasDraftQuestions(draft)` | `false` only for a draft with no question or with the single untouched starter question (no text, options, attachments or video, the default type and settings, no `question_id`); a second question or any change makes it `true`. *Use a template* asks for the replace confirmation when it is `true` and replaces the draft at once otherwise |
 | `getDraftConflicts(draft, capabilities)` | Settings that cannot go together, as `{ questionKey, kind, message }`: prep time with a question video (`prep_with_video`), prep time with tries other than 1 (`prep_with_tries`), a format the company does not offer (`format_not_offered`, `questionKey: null`). Conflicts are flagged and block Continue, never fixed silently |
 | `getBuilderBlockedReason(draft, conflicts, fieldErrors)` | The first reason Continue is disabled (no format, no question, no name, a deadline below 1 day, a question without text or with missing or empty options, a conflict, a field error); `null` when the draft can be submitted |
 | `summarizeQuestion(question)` | The collapsed question line: `Open answer · Min 1 min · 1 try · 30 sec prep · 1 attachment`, `Multiple choice · 3 options` |
@@ -533,18 +534,32 @@ Question text and answer type in the builder. A question's text is plain text wi
 | `QUESTION_OPTION_MAX_LENGTH` | 500 characters per answer option |
 
 ### `format.ts`, `interviewSettings.ts`, `templateSummary.ts`
-Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`, Save as template):
+Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`, Save as template), the template tiles and *Use a template*:
 
 | Export | Purpose |
 |--------|---------|
 | `RECORDED_FORMAT_LABELS`, `formatRecordedFormats(formats)` | `Recorded video`, `Recorded voice`, joined with `, ` |
 | `QUESTION_TYPE_LABELS` | `Open answer`, `Multiple choice` |
 | `formatDeadlineDays(days)` | `14 days`, `1 day`; `No deadline` for `null` |
+| `formatDeadlineLabel(days)` | `14-day deadline`, `1-day deadline`; `No deadline` for `null`: the deadline of a template tile and of a *Use a template* row |
+| `describeIntroOutroVideo(hasIntro, hasOutro)` | `Intro and outro video`, `Intro video`, `Outro video`; `null` for neither, so a caller adds its own fallback (`summarizeTemplateContents` says `No intro or outro video`, the replace confirmation says `None`, a tile and a source row leave the label out) |
 | `RECORDED_FORMATS`, `toggleRecordedFormat(formats, format, checked)` | Formats in display order / the list after a checkbox change, always in that order (`interviewSettings.ts`) |
 | `summarizeStyleAndFormats(formats)` | `Recorded answers · Recorded video, Recorded voice` |
 | `summarizeIntroOutro(draft)` | `Intro text and video · Outro video`; `No intro or outro` |
 | `getTemplateNameFromInterview(name)` | The interview name cut to `TEMPLATE_NAME_MAX_LENGTH` (200), the default template name (`templateSummary.ts`) |
 | `summarizeTemplateContents(draft)` | What a template saved from the draft keeps, one line each: questions with their settings, answer formats, intro and outro video, question videos, attachments, deadline, review before submitting |
+
+### `interviewSources.ts`
+*Use a template* in the builder (interview mode): the rows of its three sources (Templates, This job, Other job posts), the source read in full after a pick, and the replace confirmation. Labels come from `format.ts`.
+
+| Export | Purpose |
+|--------|---------|
+| `summarizeInterviewSource(item)` | The row line of a template or definition list item: `3 questions · Recorded video · Intro video · 14-day deadline`; no video label when there is no video, `No deadline` for `null` |
+| `templateToSourceRow(item)` / `definitionToSourceRow(item, withJobTitle)` | A template list item / a definition list item → `InterviewSourceRow` `{ key, kind, id, name, jobTitle, summary }`, keyed `template-<id>` / `definition-<id>`. `jobTitle` is the item's `jobpost_title` only with `withJobTitle` (Other job posts), else `null` |
+| `getTemplateSourceDefinition(detail)` | The definition of a template detail, a blank `interview_name` replaced by the template name |
+| `toDefinitionSource(kind, id, definition)` | The `DefinitionSource` `{ kind, id, intro_video_url, outro_video_url }` (links as the source has them, `null` when absent) that `applySource` keeps with the draft and validate and save take as `source` |
+| `describeReplacedDraft(draft)` | The label and value pairs of the replace confirmation, from the current draft: name (`No name`), questions, answer formats and settings (`No answer format`), intro and outro video (`None`), deadline (`formatDeadlineDays`) |
+| `InterviewSourceRow`, `InterviewSourceRead`, `ReplacedDraftItem` | A source row; `{ row, source, definition }` once the picked source is read; one `{ label, value }` line of the confirmation |
 
 ### `dueDate.ts`
 Due date of a sent interview:
@@ -592,7 +607,7 @@ Round trips to the builder from screens that keep their own state, on top of `us
 | `readToDoCreatorReturn(location, companyJobpostingId)` | `{ state, pickedInterviewId }` after the builder: the creator state, checked field by field (`null` when anything is off or the job differs), and the saved interview, else the one picked before |
 | `serializeToDoCreatorState(state)` / `restoreToDoCreatorState(value)` | The state as plain JSON / back, with the checks |
 
-Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode).
+Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` (`items`, `total`, `loading`, `failed`, `reload`, `refresh`) and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`, `readSource(definitionId)`, `resetList()`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `refresh`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` (`save`, `read(interviewTemplateId)`, `refreshList()`) from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode). On the list hooks, `reload` repeats the current query; `refresh` forces a new read of it after a picked source turned out to be missing: the definitions list is reset first and read again, the templates list is read again from page 0 even while it loads. `readSource` reads a definition in full without making it the open one; `read` reads a template detail through the thunk of `useRecordedInterviewTemplate`, so the slice stores it as the current template (a 404 marks it missing). Both resolve with the result and reject with the axios error (*Use a template*). `resetList()` drops the stored definitions list, so the next list hook that mounts reads it again; `refreshList()` reads the stored templates search again from page 0 (nothing when no list was loaded or the company changed). The builder calls one of them after a save with a source fails with 404.
 
 ---
 
