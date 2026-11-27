@@ -115,6 +115,15 @@ Weekly availability (`DayAvailabilityAPI[]`) shared by General settings, schedul
 
 The editor UI lives in `views/AvailabilityEditor` (mount inside any AntD `Form`, `name` prop = field path); validation rules are `getTimeSlotStartRules` / `timeSlotEndRules` / `timeSlotOverlapRule` in `rulesFields.ts`.
 
+### `scheduledInterviews.ts`
+A candidate's scheduled interview bookings (`SchedulingEventAPI`). Pass `now` (ms) from `useRecheckWhenInterviewEnds`, so every check of one render uses the same clock reading:
+
+| Function | Purpose |
+|----------|---------|
+| `isUpcomingScheduledInterview(event, now)` / `isPastScheduledInterview(event, now)` | `SCHEDULED` with a readable end at or after `now` / the end is before `now` |
+| `groupScheduledInterviews(events, now)` | `{ upcoming, past }`: upcoming soonest first; the rest (cancelled, unreadable end included) newest first |
+| `getNextScheduledInterviewEnd(events, now)` / `getDelayUntilAfter(time)` | The soonest end of an upcoming booking, `null` when none / the timer delay from the current time to 1 ms after it, capped at the `setTimeout` maximum |
+
 ### `regexp.ts`
 All project regex patterns — import from here, do not duplicate:
 
@@ -155,6 +164,8 @@ import { emailRules, passwordRules, phoneRules, urlWithProtocolRules } from 'hel
 Contains rule builders for: email, password, phone, URL, postal code, company name (async uniqueness check), subdomain (async uniqueness check), LinkedIn ID, job description, screening questions, SMS templates, template tokens, benefits, status names, Indeed campaign budget (`indeedBudgetRules`) and restart dates (`getIndeedRestartStartDateRules`, `getIndeedRestartEndDateRules`), Resume Scoring Criteria (`resumeScoringJobDescriptionRules` — required, no length cap; `scoringInstructionsRules(required)` — 10 000 characters of the HTML that is sent, as the back end counts; `resumeScoringTemplateTitleRules(label)` — required, 255), note length (`noteLengthRule(max, toNote)` — `toNote(value).length` in UTF-16 units, as Java `@Size` counts, an emoji is 2; `NOTE_MAX_LENGTH` 2 500 for scorecard, interview-question and employee notes, `CANDIDATE_NOTE_MAX_LENGTH` 5 000 for candidate notes, `NOTE_COUNTER_THRESHOLD_RATIO` 0.8 for the `AddNote` counter).
 
 `jobDescriptionRules(label)` also rejects a description that still contains a `data:image` embed, on submit only (`imageUploadPendingMessage`) — the editor's `useImageAutoUpload` normally replaces such embeds before the user can save.
+
+`getDueDateInterviewLinkRule(interviewId, interviewName, dueDatePath = 'due_date')` — body rule of a one-way interview email with a due date: while the due date field has a value, the body must hold that interview's link token, bare or labelled (`{{candidate_interview_<id>_url}}`, `{{candidate_interview_<id>_url::label}}`). The message comes from `getDueDateInterviewLinkMessage(interviewName)`. Give the body field `dependencies={['due_date']}`, so picking or clearing the date checks it again.
 
 When you need form validation — check `rulesFields.ts` first. If the rule doesn't exist yet, add it there.
 
@@ -207,6 +218,17 @@ Candidate utilities:
 
 Single-candidate components should use the `useSmsConsentBlock` hook instead of calling
 `getSmsConsentBlock` directly — it reads the A2P registration state from Redux.
+
+### `candidateProfileTabs.ts`
+The candidate profile's two tab columns keep the tab the user picked while the markers reload (`views/CandidateProfile/CandidateProfile`):
+
+| Export | Purpose |
+|--------|---------|
+| `keepPickedProfileTabs(picked, defaults, tabs)` | `{ activeTabs, picked }`: a column keeps its picked tab while that tab is still visible in it, else takes the default; picks that no longer apply are dropped |
+| `currentProfilePicks(selection, candidateId, urlTab)` | The recorded picks (`ProfileTabSelection`); `{}` once the candidate or the `tab` URL parameter changed |
+| `profileColumnOf(columnsType)` | `left`; anything else is `right` |
+
+Types: `ProfileColumnTabs`, `ProfileColumn`, `PickedProfileTabs`, `ProfileTabSelection`.
 
 ### `bulkMessaging.tsx`
 The per-candidate result of `POST …/candidate/messaging/bulk` (`BulkMessageResult[]` from `interfaces/messagingCandidate`): `value` is `['OK']`, `'OK'` or the list of reasons why the assessments were not assigned. The back end sends the email to every candidate either way.
@@ -300,6 +322,22 @@ Token system for email/SMS templates:
 | `replaceHtmlTokens(str)` | Converts Quill HTML token spans back → `{{token_code}}` shortcodes |
 | `hasUrlToken(message)` | Checks if message contains any URL-type tokens |
 
+### `mentions.ts`
+`@Name` mentions in notes and comments. Stored markup is `<span data-id="7">Ann</span>`; a user is `{ user_id, full_name }`. A mention ends at a word boundary, so `@Ann` leaves `@Annabel` alone, and longer names are matched first.
+
+| Export | Purpose |
+|--------|---------|
+| `handleTabPress` | `onKeyDown` of an AntD `Mentions` textarea (`templates/AddNote`): Tab picks the active option |
+| `isMentionsDropdownOpen()` / `clickActiveMentionOption()` | Whether an AntD `Mentions` dropdown is open / picks its active option, for an editor's own Enter or Tab handling |
+| `mergeMentionUsers(...lists)` | The lists flattened, the first entry of each `user_id` kept |
+| `extractMentionedUsers(markup)` | The users of the mentions in stored markup |
+| `mentionMarkupToText(markup, users?)` / `mentionTextToMarkup(text, users)` | Markup → `@Ann`, with the current name of a known user / `@Ann` → markup; unknown names stay plain text |
+| `splitMentionSegments(markup)` / `splitMentionText(text, users)` | Text and mention runs (`MentionSegment`) for rendering without `innerHTML`: from stored markup / from plain text and the given users (markup in it stays text). Recorded-interview comments render with `splitMentionText` |
+| `placeMentions(text, users, mentionedUserIds)` | `PlacedMention[]` (`{ userId, start, length }`, the `@` included) of a saved comment: each `@Name` gets a saved id of a user with that name, so two people with one name stay apart |
+| `moveMentions(mentions, previous, next, caret?)` | The placements after an edit of the text: moved past the edit, dropped when the edit touched them |
+| `repickMentionText(before, picked, mention, caret)` | `{ text, start, caret? }` after a pick from the dropdown: a name picked again from inside a mention replaces the old one instead of being added to it |
+| `resolveMentionedUserIds(text, users, placed)` | The `mentioned_user_ids` to send: a name only one user has counts by itself, a shared name only where it is placed |
+
 ### `permission.ts`
 Label generators for permission UI:
 ```typescript
@@ -315,6 +353,12 @@ stopPropagationOnly // e.stopPropagation() only — use on wrappers around AntD 
 stopPropagation     // stopPropagationOnly + e.preventDefault()
 preventDefaultDrag  // drag event stopper
 keepScrolledIntoView // (element, duration = 3000) → stop(); scrolls the element into view and again whenever a sibling section above it resizes (late-loading content), until `duration`, the user's own wheel/touch/key scroll, or stop()
+```
+
+### `dom.ts`
+```typescript
+isElementDisplayed(element) // false for null, or when the element or an ancestor has display: none (a hidden tab panel)
+pauseMediaWithin(root)      // pauses every audio and video inside root; null does nothing (a panel that is left)
 ```
 
 ### `ClientApi.ts`
@@ -345,6 +389,22 @@ All helpers take `error: unknown`. Types live in `interfaces/common.ts`: `ApiRes
 Rules:
 - Never read `error.response…` directly (`get(error, 'response.data.data.message')`, `(error as …).response?.status`) and never show the axios `error.message` — use the helpers above.
 - Request generic is `ApiResponse<T>` (the backend envelope), never `AxiosResponse<T>`; endpoints that return a raw body keep their own type.
+
+### `accessDataThunk.ts`
+`runWithAccessData` for a thunk that must not end fulfilled without a request:
+
+| Export | Purpose |
+|--------|---------|
+| `runWithAccessDataOrReject(rejectWithValue, fn)` | Runs `fn` with the access data; without a scope rejects with `MISSING_ACCESS_DATA` and sends nothing |
+| `runWithCompanyIdOrReject(rejectWithValue, fn)` | Company-only endpoints: `fn` gets `{ company_id }`; in a company-group scope rejects with `MISSING_COMPANY_ID` and sends nothing |
+
+```typescript
+async (arg, { rejectWithValue }) =>
+  runWithCompanyIdOrReject(rejectWithValue, async ({ company_id }) => { … })
+```
+
+### `readAllPages.ts`
+`readAllPages(readPage, keyOf?)` — every page of a paged endpoint (`PageData<T>`): page 0 first, then the remaining pages in parallel, the items in page order. With `keyOf`, the first row of each key is kept (a row repeated across a page boundary). One failed page rejects the whole read.
 
 ### `loginMfa.ts`
 Login 2FA (sc-46832): the code is bound to the `mfa_token` that `/api/auth/login` returns.
@@ -475,7 +535,7 @@ Rules:
 
 ## Recorded interviews (`helpers/recordedInterviews/`)
 
-One-way interview redesign, recorded answers (epic 45130). Contract: THT-docs `docs/api/recorded-interviews.md`, base path `/api/v2/myaccount/recorded-interviews`. Pure, no React; the types come from `store/slices/recordedInterviewDefinitions/types` and `store/slices/recordedInterviewTemplates/types`. A screen renders the redesign only when `useRecordedInterviewRedesignEnabled().enabled` (see Hooks); otherwise today's flow runs untouched.
+One-way interview redesign, recorded answers (epic 45130). Contract: THT-docs `docs/api/recorded-interviews.md`, base path `/api/v2/myaccount/recorded-interviews`. No React; the types come from `store/slices/recordedInterviewDefinitions/types`, `store/slices/recordedInterviewTemplates/types` and `store/slices/recordedInterviews`. The recruiter setup (builder, Processing, to-do, templates, Send due date) renders the redesign only when `useRecordedInterviewRedesignEnabled().enabled` (see Hooks); otherwise today's flow runs untouched. The candidate card's Interview tab is the exception: its redesigned layout shows for every company in company context, and the switch off hides only Re-issue and Allow more formats. Guests and the company-group context keep today's Interview tab.
 
 ### `errors.ts`
 Reading a failed recorded-interview request. Branch on the parsed code, never on the toast alone.
@@ -490,7 +550,7 @@ Reading a failed recorded-interview request. Branch on the parsed code, never on
 | `joinUniqueErrorMessages(errors)` | The non-empty messages of a `{ key: message }` map without duplicates, joined with a space: one line for the field errors that have no field on the screen (the builder's `otherErrors` from `splitDraftFieldErrors`) |
 
 ### `pendingBackend.ts`, `devMocks.ts`
-Features the UI is built for but the backend does not serve yet. `RecordedInterviewPendingFeature`: `followups`, `preview`, `unassign`, `allow_formats`, `downloads`, `retry_processing`, `summary`; `RECORDED_INTERVIEW_PENDING_BACKEND` holds the flag of each, set to `false` when its endpoint ships. Media, attachments, templates, no deadline and recorded voice are live and use no dev mocks.
+Features the UI is built for but the backend does not serve yet. `RecordedInterviewPendingFeature`: `followups`, `preview`, `retry_processing`, `summary`; `RECORDED_INTERVIEW_PENDING_BACKEND` holds the flag of each, set to `false` when its endpoint ships. Media, attachments, templates, no deadline, recorded voice, unassign, allowed formats and downloads are live and use no dev mocks.
 
 | Export | Purpose |
 |--------|---------|
@@ -521,18 +581,23 @@ The builder's editable copy of a definition, `BuilderDraft`. Questions and optio
 | `getFieldErrorUnder(fieldErrors, key)` / `omitFieldErrors(fieldErrors, prefixes, exactKeys?)` | The first error at or under a key / the map without the errors at or under the prefixes and at the exact keys (the same object when nothing matches), used when a field is edited |
 
 ### `questionEditing.ts`
-Question text and answer type in the builder. A question's text is plain text with `{{token}}` shortcodes; the editor shows it as Quill HTML with token spans.
+Question text in the builder and on read-only screens, and the answer type in the builder. A question's text is plain text with `{{token}}` shortcodes; the editor shows it as Quill HTML with token spans.
 
 | Export | Purpose |
 |--------|---------|
 | `questionTextToEditorHtml(text)` / `editorHtmlToQuestionText(html)` | Plain text (or the HTML of older flows) → editor HTML / editor HTML → plain text with NBSP as a space, trailing spaces of each line and the ends trimmed |
 | `questionTextToPlain(text)` | HTML stored by older flows → plain text; plain text is returned as is |
+| `questionTextToDisplayHtml(text)` | A stored question text (plain, or the HTML of older flows; `null` → `''`) → display HTML for `dangerouslySetInnerHTML`: markup shown as text, line breaks as `<br>`, tokens as chips |
+| `escapeHtml(text)` | Escapes `&`, `<`, `>`, `"` and `$`: any other text that goes into display HTML |
+| `highlightDisplayHtml(html, search, wrap)` / `displayHtmlHasMatch(html, search)` | Wraps each match of `search` in the text of display HTML with `wrap(match)` (tags and character entities are never split; the search is escaped like the text; an empty search changes nothing) / whether there is such a match, so a filter and its highlight agree |
 | `normalizeQuestionText(text)` | The text after a round trip through the editor, as the builder saves it; imported questions go through it |
 | `questionTextToPreview(text)` | Tokens → `[Token name]` for a read-only line |
 | `QUESTION_TEXT_EXCLUDED_TOKENS` | Tokens a question cannot use: links, estimated length, signature, current year |
 | `getOpenQuestionSettings(question)` / `getOpenQuestionPatch(kept?)` / `getMultipleChoicePatch(keptOptions?)` | Switching the answer type: the open-answer settings to keep / the patch back to an open answer with them / the patch to multiple choice, filled up to `MULTIPLE_CHOICE_MIN_OPTIONS` (2) options, with the open-answer settings reset |
 | `getQuestionAttention(questionKey, conflicts, fieldErrors)` | The question's conflict message, else its first field error, else `null`: the marker on its row |
 | `QUESTION_OPTION_MAX_LENGTH` | 500 characters per answer option |
+
+Never put raw question text into `dangerouslySetInnerHTML`: render it through `questionTextToDisplayHtml` (on one line, `questionTextToLineHtml` of `answerBrowser.ts`) and escape any other text with `escapeHtml`.
 
 ### `format.ts`, `interviewSettings.ts`, `templateSummary.ts`
 Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`, Save as template), the template tiles and *Use a template*:
@@ -548,6 +613,7 @@ Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`,
 | `summarizeStyleAndFormats(formats)` | `Recorded answers · Recorded video, Recorded voice` |
 | `summarizeIntroOutro(draft)` | `Intro text and video · Outro video`; `No intro or outro` |
 | `getTemplateNameFromInterview(name)` | The interview name cut to `TEMPLATE_NAME_MAX_LENGTH` (200), the default template name (`templateSummary.ts`) |
+| `TEMPLATE_SOURCE_LEGACY_VIDEO_REASON` | Why Save as template is disabled after *Use a template* applied a template and the draft holds a legacy intro or outro link: `Submit the interview first, then save it as a template.` A media reason, when there is one, is shown instead (`templateSummary.ts`) |
 | `summarizeTemplateContents(draft)` | What a template saved from the draft keeps, one line each: questions with their settings, answer formats, intro and outro video, question videos, attachments, deadline, review before submitting |
 
 ### `interviewSources.ts`
@@ -610,6 +676,89 @@ Round trips to the builder from screens that keep their own state, on top of `us
 
 Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` (`items`, `total`, `loading`, `failed`, `reload`, `refresh`) and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`, `readSource(definitionId)`, `resetList()`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `refresh`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` (`save`, `read(interviewTemplateId)`, `refreshList()`) from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode). On the list hooks, `reload` reads page 0 of the hook's own query again (job and keyword for definitions, keyword for templates). `refresh` forces a fresh read of the list after a picked source turned out to be missing. `readSource` reads a definition in full without making it the open one; `read` reads a template detail through the thunk of `useRecordedInterviewTemplate`, so the slice stores it as the current template (a 404 marks it missing). Both resolve with the result and reject with the axios error (*Use a template*). `resetList()` drops the stored definitions list, so the next list hook that mounts reads it again. `refreshList()` does what the templates list `refresh` does.
 
+The helpers below serve the candidate card's Interview tab (`views/CandidateProfile/components/Interview`).
+
+### `assignmentStatus.ts`
+An assignment's chip, summary line and order:
+
+| Export | Purpose |
+|--------|---------|
+| `getAssignmentDisplayStatus(assignment)` / `ASSIGNMENT_DISPLAY_STATUS_LABELS` | `unassigned`; `submitted` → `completed`; pending uploads → `uploading`; `is_past_due` → `past_due`; else the server status (`not_sent`, `sent`, `in_progress`) / their labels (`Not sent` … `Unassigned`) |
+| `formatAssignmentDate(value)` / `formatAssignmentDueDate(assignment)` | `MM/DD/YY` (`ASSIGNMENT_DATE_FORMAT`) / `due_date`, else `due_at`, in that format; `null` without a due date |
+| `formatAssignmentSummary(assignment)` | `Recorded video · 3 questions · Due 12/01/26` (`No due date`): the selected format, else the allowed ones. A not-sent assignment shows the question count only |
+| `sortAssignmentsForDisplay(assignments)` | Not sent first, then the newest `sent_at`, then the highest id; the input is not changed |
+| `getNewestSubmittedAssignmentId(assignments)` | The submitted assignment with the latest `submitted_at`, `null` when none: the card a link to the submitted interview opens |
+| `withoutWriteActions(assignment)` / `ASSIGNMENT_WRITE_ACTIONS` | The assignment without send, change due date, allow formats, comment, re-issue and unassign in `allowed_actions`: a read-only view (`templates/ReadOnlyScope`) |
+
+### `answerBrowser.ts`
+The answer browser of a card: questions, answers and the submission picker.
+
+| Export | Purpose |
+|--------|---------|
+| `formatLegacyNote(limitations)` | The note on a legacy submission from its limitation codes: `Submitted before the interview update: one recording per question, no follow-ups, conversation, Kingsley summary, Opened or Started dates, or comments.` |
+| `getCandidateFirstName(firstName, fullName)` | The first name, else the first word of the full name, else `The candidate` |
+| `questionTextToLineHtml(text)` | `questionTextToDisplayHtml` on one line: line breaks become spaces |
+| `isAssignmentNotStarted(assignment)` | Not unassigned, no `started_at`, and no submission yet or still `not_sent` / `sent` |
+| `sortByPosition(items)` | A copy sorted by `position` |
+| `getAcceptedAnswer(answers, questionId)` | The question's accepted top-level answer (not a follow-up), `null` when none |
+| `isMultipleChoiceAnswer(question, answer)` | A multiple-choice question, or an answer with a selected option |
+| `describeAnswer(question, answer)` | `Not answered yet`, `Multiple choice`, the duration (`1:05`), else the format label, else `Answered` |
+| `getSubmissionChoices(assignment, submissions)` / `CURRENT_SUBMISSION_CHOICE` | The submission picker: `Current` first (its id, else `0`), then earlier submissions newest first as `Replaced 11/20/26` or `Unassigned 11/20/26`. An unassigned assignment has no `Current` |
+| `getReadErrors({ contentShown, answersShown, listFailed, detailFailed })` | The read-error lines: `The answers couldn't be loaded.` while nothing is shown; else `Earlier submissions couldn't be loaded.` and `These answers couldn't be refreshed and may be out of date.` |
+
+### `answerPlayback.ts`
+The answer player:
+
+| Export | Purpose |
+|--------|---------|
+| `RECORDED_INTERVIEW_PLAYBACK_SPEEDS`, `formatPlaybackSpeed(speed)` | 0.5, 0.75, 1, 1.25, 1.5, 2 / `1.5x` |
+| `isRecordedInterviewPlaybackSpeed(speed)` | 0.5 to 2 in steps of 0.25: a rate set through the browser's own controls is kept only when it passes |
+| `getTimelinePercent(positionMs, durationMs)` | Position on the timeline, 0 to 100; 0 without a duration |
+| `getMediaDurationMs(seconds, fallbackMs)` | The media element's `duration` in ms when it is finite and positive, else `fallbackMs` (the answer's `duration_ms`), else 0 |
+| `findActiveSegmentIndex(segments, currentMs)` | The transcript segment playing now: the last one started at or before `currentMs`, while `currentMs` is before its `end_ms`; -1 otherwise |
+
+### `transcript.ts`
+The full transcript of a submission (view, search and `.txt` download) and the card's dates:
+
+| Export | Purpose |
+|--------|---------|
+| `buildFullTranscript(answers, questions)` | One `FullTranscriptEntry` per question in position order: `Question 1`, the question as a plain line and as display HTML, and the answer: the accepted answer's transcript (else its segments joined), the chosen option, `Not answered` or `Transcript not available` (`TRANSCRIPT_NOT_ANSWERED`, `TRANSCRIPT_NOT_AVAILABLE`, `answerKind: 'missing'`) |
+| `questionTextToTranscriptLine(text)` | The question as plain text on one line, tokens as `[Token name]` |
+| `fullTranscriptToText(entries)` | The file text: `Question 1: <question>` and the answer on the next line, blocks separated by a blank line |
+| `highlightFullTranscript(entries, search)` | `{ entries, matchCount }`: each entry gains `headingHtml` and `answerHtml` with every match of the trimmed search in `<mark>` (`highlightDisplayHtml`), counted |
+| `formatTranscriptMatchCount(count)` | `No matches`, `1 match`, `3 matches` |
+| `getTranscriptFileName(candidateName, interviewName)` / `downloadTranscriptText(text, fileName)` | `Ann Lee - Intro - transcript.txt` (`Candidate` without a name) / saves the text as UTF-8 with `file-saver` |
+| `expectsRecordedAnswers(assignment)` / `hasRecordedAnswers(answers, questions)` | The interview can have recordings (legacy flow, or any open question) / some question has an accepted answer that is not a choice: *Download all* shows by them |
+| `formatInterviewDates(assignment)` | `Sent 11/20/26 · Started 11/21/26 · Completed 11/21/26`, missing dates left out |
+
+### `activity.ts`
+The activity log of an assignment. `dateFormat` is the user's date format, `timeZone` the zone to show:
+
+| Export | Purpose |
+|--------|---------|
+| `getActivityLabel(entry, dateFormat, timeZone)` | The event's label: a fixed one (`ACTIVITY_EVENT_LABELS`), `Chose recorded voice`, `Formats allowed: Recorded video, Recorded voice`, `Due date changed to <date>` or `Due date removed`; an unknown type is its name in sentence case (`formatActivityName`) |
+| `formatActivityTime(occurredAt, dateFormat, timeZone)` | `<date> at 3:05 PM` in the zone (server values are UTC); `''` for an unreadable value |
+| `isActivityFailure(entry)` / `ACTIVITY_FAILURE_EVENT_TYPES` | Upload failed, or no microphone when prep ended: shown as a failure |
+| `getActivityTechnicalDetails(entry)` | `{ key, label, value }` of the browser, device, microphone and error code the entry's `details` hold |
+| `sortActivityNewestFirst(entries)` | By `occurred_at`, then `activity_id`, newest first; the input is not changed |
+
+### `interviewSubTabs.ts`
+The Interview tab's sub-tabs (one-way, scheduled, guides), reordered by drag and saved in `recordedInterviewPreferences`:
+
+| Export | Purpose |
+|--------|---------|
+| `InterviewSubTabKey`, `isInterviewSubTabKey(key)` | `one_way`, `scheduled`, `guides` (`RECORDED_INTERVIEW_SUB_TABS`) |
+| `normalizeInterviewSubTabOrder(order)` | A saved order → each known key once, missing keys appended in the default order |
+| `getNavigatedSubTabIndex(key, index, count)` | Keyboard navigation of the tab list: arrows wrap around, `Home` and `End`; `null` for any other key |
+
+### `browserDownload.ts`, `downloadKey.ts`
+Recording downloads, used by `useRecordedInterviewDownload` (`store/slices/recordedInterviews`):
+
+| Export | Purpose |
+|--------|---------|
+| `startBrowserDownload(url, fileName)` | Starts the download of a signed URL through a temporary `<a download>` |
+| `getRecordedInterviewDownloadKey(request)` | `assignment:submission:type:answer` (`all` for the zip): tells which download button is pending |
+
 ---
 
 ## Hooks (`helpers/hooks/`)
@@ -636,6 +785,7 @@ Components load and save through the slice hooks, not through thunks: `useRecord
 | `useRecordedInterviewRedesignEnabled` | `hooks/useRecordedInterviewRedesignEnabled.ts` | `{ enabled, loading }` of the one-way interview redesign switch (company feature `ONE_WAY_INTERVIEW_REDESIGN`). `enabled` only in a company context whose feature rows hold the row of the current company (`selectCompanySelectedId`, else the company id of the URL); a company group is always `false`. Loads the features once per company and returns `loading: true` until they are settled for it. Every redesign entry point branches on it; when it is off, today's code path runs untouched |
 | `useOpenRecordedInterviewBuilder` | `hooks/useOpenRecordedInterviewBuilder.ts` | Returns `(entry) => void`, which pushes the interview builder (`getRecordedInterviewBuilderPath(jobPostId)` of `PATH_RECORDED_INTERVIEW_BUILDER`, `/one-way-interview-builder/:company_jobposting_id?`) with `location.state` = `{ recordedInterviewBuilder: entry }` (key `RECORDED_INTERVIEW_BUILDER_ENTRY_KEY`), entry = `{ jobPostId, definitionId, mode: 'interview' \| 'template', from: 'processing' \| 'todo' \| 'list' \| 'templates', returnPath, backLabel, context?, interviewTemplateId? }`. The builder reads the entry from under that key with `readRecordedInterviewBuilderEntry(location)` (`null` without a string `returnPath` or a known `mode`) and leaves with `returnFromRecordedInterviewBuilder(history, entry, result)`, which pushes `returnPath` with `location.state` = `{ recordedInterviewBuilderResult: payload }` (key `RECORDED_INTERVIEW_BUILDER_RESULT_KEY`), payload = `{ outcome: 'saved' \| 'cancelled', definitionId, isNew, from, context? }` (`from` and `context` default to the entry's; `result` may pass either and then overrides it); the calling screen reads the payload from under that key with `readRecordedInterviewBuilderResult(location)` (`null` without a known `outcome`). A route test builds the state with these wrappers, never the bare entry or payload. `context` carries the caller's own state through the round trip (`helpers/recordedInterviews/processingBuilder.ts`, `toDoCreatorState.ts`) |
 | `useSortableMove` | `hooks/useSortableMove.ts` | `(ids, onMove)` → `{ sensors, onDragEnd }` for a `@dnd-kit` sortable list: pointer drag after 8 px and keyboard reordering, `onMove(from, to)` called with the indexes. `getSortableMove(ids, event)` is the pure part. Used by the builder's question list and answer options |
+| `useRecheckWhenInterviewEnds` | `hooks/useRecheckWhenInterviewEnds.ts` | `(events)` → the clock reading of this render (`checkedAt`, ms). Re-renders 1 ms after the soonest upcoming booking ends, so a booking moves from Upcoming to Past on its own. Pass `checkedAt` as `now` to the `scheduledInterviews.ts` helpers |
 
 Unsaved-changes guards live in `templates/UnsavedChanges`: `useUnsavedChangesScope()` + `UnsavedChangesProvider` create a nested scope that renders the shared `UnsavedChangesModal` (the `RouterPrompt` modal) for `scope.confirmDiscard(action)`; inputs call `useReportUnsavedChanges(isDirty)` (no-op outside a provider). Dirty means "value differs from the initial value", never "touched".
 
