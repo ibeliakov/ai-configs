@@ -225,7 +225,7 @@ The candidate profile's two tab columns keep the tab the user picked while the m
 | Export | Purpose |
 |--------|---------|
 | `keepPickedProfileTabs(picked, defaults, tabs)` | `{ activeTabs, picked }`: a column keeps its picked tab while that tab is still visible in it, else takes the default; picks that no longer apply are dropped |
-| `currentProfilePicks(selection, candidateId, urlTab)` | The recorded picks (`ProfileTabSelection`); `{}` once the candidate or the `tab` URL parameter changed |
+| `currentProfilePicks(selection, candidateId, urlTab)` | `selection` is the recorded `ProfileTabSelection` (`{ candidateId, picked, urlTab }`); returns its `picked` (`PickedProfileTabs`: optional `left`, `right`), or `{}` once the candidate or the `tab` URL parameter changed |
 | `profileColumnOf(columnsType)` | `left`; anything else is `right` |
 
 Types: `ProfileColumnTabs`, `ProfileColumn`, `PickedProfileTabs`, `ProfileTabSelection`.
@@ -323,7 +323,7 @@ Token system for email/SMS templates:
 | `hasUrlToken(message)` | Checks if message contains any URL-type tokens |
 
 ### `mentions.ts`
-`@Name` mentions in notes and comments. Stored markup is `<span data-id="7">Ann</span>`; a user is `{ user_id, full_name }`. A mention ends at a word boundary, so `@Ann` leaves `@Annabel` alone, and longer names are matched first.
+`@Name` mentions in notes and comments. Stored markup is `<span data-id="7">Ann</span>`; a user is a `MentionUser` (`{ user_id, full_name }`), a type exported by `helpers/mentions`. A mention ends at a word boundary, so `@Ann` leaves `@Annabel` alone, and longer names are matched first.
 
 | Export | Purpose |
 |--------|---------|
@@ -337,6 +337,8 @@ Token system for email/SMS templates:
 | `moveMentions(mentions, previous, next, caret?)` | The placements after an edit of the text: moved past the edit, dropped when the edit touched them |
 | `repickMentionText(before, picked, mention, caret)` | `{ text, start, caret? }` after a pick from the dropdown: a name picked again from inside a mention replaces the old one instead of being added to it |
 | `resolveMentionedUserIds(text, users, placed)` | The `mentioned_user_ids` to send: a name only one user has counts by itself, a shared name only where it is placed |
+
+Types: `MentionUser`, `MentionSegment`, `PlacedMention`.
 
 ### `permission.ts`
 Label generators for permission UI:
@@ -535,7 +537,7 @@ Rules:
 
 ## Recorded interviews (`helpers/recordedInterviews/`)
 
-One-way interview redesign, recorded answers (epic 45130). Contract: THT-docs `docs/api/recorded-interviews.md`, base path `/api/v2/myaccount/recorded-interviews`. No React; the types come from `store/slices/recordedInterviewDefinitions/types`, `store/slices/recordedInterviewTemplates/types` and `store/slices/recordedInterviews`. The recruiter setup (builder, Processing, to-do, templates, Send due date) renders the redesign only when `useRecordedInterviewRedesignEnabled().enabled` (see Hooks); otherwise today's flow runs untouched. The candidate card's Interview tab is the exception: its redesigned layout shows for every company in company context, and the switch off hides only Re-issue and Allow more formats. Guests and the company-group context keep today's Interview tab.
+One-way interview redesign, recorded answers (epic 45130). Contract: THT-docs `docs/api/recorded-interviews.md`, base path `/api/v2/myaccount/recorded-interviews`. No React; the types come from `store/slices/recordedInterviewDefinitions/types`, `store/slices/recordedInterviewTemplates/types` and `store/slices/recordedInterviews`. The recruiter setup (builder, Processing, to-do, templates, Send due date) renders the redesign only when `useRecordedInterviewRedesignEnabled().enabled` (see Hooks); otherwise today's flow runs untouched. The candidate card's Interview tab is the exception: its redesigned layout shows for every company in company context, and the switch off hides only Re-issue and Allow more formats (the interview items then also keep today's question text; see the hook's row). Guests and the company-group context keep today's Interview tab.
 
 ### `errors.ts`
 Reading a failed recorded-interview request. Branch on the parsed code, never on the toast alone.
@@ -704,7 +706,7 @@ The answer browser of a card: questions, answers and the submission picker.
 | `isMultipleChoiceAnswer(question, answer)` | A multiple-choice question, or an answer with a selected option |
 | `describeAnswer(question, answer)` | `Not answered yet`, `Multiple choice`, the duration (`1:05`), else the format label, else `Answered` |
 | `getSubmissionChoices(assignment, submissions)` / `CURRENT_SUBMISSION_CHOICE` | The submission picker: `Current` first (its id, else `0`), then earlier submissions newest first as `Replaced 11/20/26` or `Unassigned 11/20/26`. An unassigned assignment has no `Current` |
-| `getReadErrors({ contentShown, answersShown, listFailed, detailFailed })` | The read-error lines: `The answers couldn't be loaded.` while nothing is shown; else `Earlier submissions couldn't be loaded.` and `These answers couldn't be refreshed and may be out of date.` |
+| `getReadErrors({ contentShown, answersShown, listFailed, detailFailed })` | The read-error lines. While nothing is shown: `The answers couldn't be loaded.` when either read failed (`listFailed` or `detailFailed`). With content shown: `Earlier submissions couldn't be loaded.` when `listFailed`, and `These answers couldn't be refreshed and may be out of date.` when `answersShown` and `detailFailed`. `[]` when none applies, so a first load shows no error |
 
 ### `answerPlayback.ts`
 The answer player:
@@ -739,7 +741,7 @@ The activity log of an assignment. `dateFormat` is the user's date format, `time
 | `getActivityLabel(entry, dateFormat, timeZone)` | The event's label: a fixed one (`ACTIVITY_EVENT_LABELS`), `Chose recorded voice`, `Formats allowed: Recorded video, Recorded voice`, `Due date changed to <date>` or `Due date removed`; an unknown type is its name in sentence case (`formatActivityName`) |
 | `formatActivityTime(occurredAt, dateFormat, timeZone)` | `<date> at 3:05 PM` in the zone (server values are UTC); `''` for an unreadable value |
 | `isActivityFailure(entry)` / `ACTIVITY_FAILURE_EVENT_TYPES` | Upload failed, or no microphone when prep ended: shown as a failure |
-| `getActivityTechnicalDetails(entry)` | `{ key, label, value }` of the browser, device, microphone and error code the entry's `details` hold |
+| `getActivityTechnicalDetails(entry)` | `ActivityTechnicalDetail[]`: one item `{ key, label, value }` per field of the entry's `details` that holds a non-blank string or number, in the order browser, device, microphone, error code (`ACTIVITY_TECHNICAL_DETAIL_LABELS`); `[]` when none. An entry that is not a failure and has no details does not expand |
 | `sortActivityNewestFirst(entries)` | By `occurred_at`, then `activity_id`, newest first; the input is not changed |
 
 ### `interviewSubTabs.ts`
@@ -782,7 +784,7 @@ Recording downloads, used by `useRecordedInterviewDownload` (`store/slices/recor
 | `useBeforeUnloadPrompt` | `hooks/useBeforeUnloadPrompt.ts` | Browser's native leave-page dialog on refresh or tab close while `when` is true; registers no listener otherwise |
 | `useResendCooldown` | `hooks/useResendCooldown.ts` | *Send again* lock counted from an absolute deadline: `{ isCoolingDown, secondsLeft, start(seconds?), reset }`. Used by the login code screen and the guest verification |
 | `useInertBackground` | `hooks/useInertBackground.ts` | `(layerRef, active)`: while `active`, the layer joins a module-level stack; every child of `document.body` that does not hold the top layer gets `inert` (elements that were already inert are never touched; children added to `body` while a layer is open are caught by a `MutationObserver` that is disconnected with the last layer), and the focus moves to the layer. When a layer closes, the page stays inert while another layer is open; closing the top layer moves the focus to the layer below, and closing the last one returns it to the element focused before the first. The layer must be portalled to `document.body` and focusable (`tabIndex={-1}`). Used by `templates/BlockingOverlay` (sc-47681) |
-| `useRecordedInterviewRedesignEnabled` | `hooks/useRecordedInterviewRedesignEnabled.ts` | `{ enabled, loading }` of the one-way interview redesign switch (company feature `ONE_WAY_INTERVIEW_REDESIGN`). `enabled` only in a company context whose feature rows hold the row of the current company (`selectCompanySelectedId`, else the company id of the URL); a company group is always `false`. Loads the features once per company and returns `loading: true` until they are settled for it. Every redesign entry point branches on it; when it is off, today's code path runs untouched |
+| `useRecordedInterviewRedesignEnabled` | `hooks/useRecordedInterviewRedesignEnabled.ts` | `{ enabled, loading }` of the one-way interview redesign switch (company feature `ONE_WAY_INTERVIEW_REDESIGN`). `enabled` only in a company context whose feature rows hold the row of the current company (`selectCompanySelectedId`, else the company id of the URL); a company group is always `false`. Loads the features once per company and returns `loading: true` until they are settled for it. The recruiter setup (builder, Processing, to-do, templates, Send due date) branches on it; when it is off, today's code path runs untouched. On the candidate card's Interview tab it does not choose the layout: `Interview.tsx` shows the redesigned one whenever `!isGuest && !isCompanyGroup`, switch on or off. There the switch gates only Re-issue and Allow more formats (`useShownAssignment` drops them when it is off) and how the interview items (`InterviewItem`: `Questions`, `InterviewTranscript`) render question text: through `questionTextToDisplayHtml` when it is on, today's way when it is off |
 | `useOpenRecordedInterviewBuilder` | `hooks/useOpenRecordedInterviewBuilder.ts` | Returns `(entry) => void`, which pushes the interview builder (`getRecordedInterviewBuilderPath(jobPostId)` of `PATH_RECORDED_INTERVIEW_BUILDER`, `/one-way-interview-builder/:company_jobposting_id?`) with `location.state` = `{ recordedInterviewBuilder: entry }` (key `RECORDED_INTERVIEW_BUILDER_ENTRY_KEY`), entry = `{ jobPostId, definitionId, mode: 'interview' \| 'template', from: 'processing' \| 'todo' \| 'list' \| 'templates', returnPath, backLabel, context?, interviewTemplateId? }`. The builder reads the entry from under that key with `readRecordedInterviewBuilderEntry(location)` (`null` without a string `returnPath` or a known `mode`) and leaves with `returnFromRecordedInterviewBuilder(history, entry, result)`, which pushes `returnPath` with `location.state` = `{ recordedInterviewBuilderResult: payload }` (key `RECORDED_INTERVIEW_BUILDER_RESULT_KEY`), payload = `{ outcome: 'saved' \| 'cancelled', definitionId, isNew, from, context? }` (`from` and `context` default to the entry's; `result` may pass either and then overrides it); the calling screen reads the payload from under that key with `readRecordedInterviewBuilderResult(location)` (`null` without a known `outcome`). A route test builds the state with these wrappers, never the bare entry or payload. `context` carries the caller's own state through the round trip (`helpers/recordedInterviews/processingBuilder.ts`, `toDoCreatorState.ts`) |
 | `useSortableMove` | `hooks/useSortableMove.ts` | `(ids, onMove)` → `{ sensors, onDragEnd }` for a `@dnd-kit` sortable list: pointer drag after 8 px and keyboard reordering, `onMove(from, to)` called with the indexes. `getSortableMove(ids, event)` is the pure part. Used by the builder's question list and answer options |
 | `useRecheckWhenInterviewEnds` | `hooks/useRecheckWhenInterviewEnds.ts` | `(events)` → the clock reading of this render (`checkedAt`, ms). Re-renders 1 ms after the soonest upcoming booking ends, so a booking moves from Upcoming to Past on its own. Pass `checkedAt` as `now` to the `scheduledInterviews.ts` helpers |
