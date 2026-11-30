@@ -258,6 +258,16 @@ Any surface quoting an Indeed budget or duration renders `templates/IndeedDiscla
 
 The stopped state itself comes from the `indeedStoppedCampaigns` slice: `useStoppedIndeedCampaigns()` loads the company list for the global banner (once per company, again when marked stale or older than 10 minutes), `useIndeedSponsorshipStopped(jobId, fallback)` gives the state of one job — the loaded list wins, the job's own `indeed_sponsorship_stopped` field is the fallback. After a successful restart show the toast with `helpers/hooks/useIndeedRestartNotice`.
 
+### `smartFitScore.ts`
+Indeed Smart Fit Score (0–100) of an Indeed applicant (sc-46409). Copy and the field name are in `constants/indeed.ts` (`SMART_FIT_SCORE_*`):
+
+| Function | Purpose |
+|----------|---------|
+| `formatSmartFitScore(score)` | The score rounded to a whole number as a string (`87.12` → `87`, `64.5` → `65`, `0` → `0`); `null` for `null`, `undefined`, `NaN`, `Infinity` or a value outside 0–100. A missing score is never shown as `0`: render nothing or `SMART_FIT_SCORE_EMPTY` (`–`) |
+| `withSmartFitScoreField(fields, isGuest)` | Adds `smart_fit_score` to a `view/custom` field list for a company user; returns the list unchanged for a guest (the guest endpoint always returns `null` and answers 400 on fields an older back end does not know) |
+
+The badge itself is `templates/SmartFitScore` (`score` prop, renders nothing without a score). In the job's candidate list the column and the minimum-score filter are shown by `selectIsSmartFitScoreAvailable` from `store/slices/jobPostsCandidates`: the job has scored candidates (`has_smart_fit_scores`), or the list is sorted or filtered by the score.
+
 ### `indeedStoppedBanner.ts`
 Per-user close of the "Indeed sponsorship has stopped" banner, kept in `localStorage` under `indeed_sponsorship_stopped_dismissed:{userId}:{companyId}` (sc-47999):
 
