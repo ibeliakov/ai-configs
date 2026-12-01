@@ -199,6 +199,8 @@ Use only when Redux is overkill (e.g. one-time UI notifications between unrelate
 STOMP WebSocket connection for real-time candidate appraisal updates.
 Managed at app level — do not instantiate manually in components.
 
+`getSocketConnectHeaders()` — `{ Authorization: 'Bearer <session_key>' }` from `tokenManager`, `{}` without a session key. `connectSocket` awaits it before it creates the SockJS socket and passes it as `connectHeaders`: the scheduler requires the user's JWT on `CONNECT` (sc-48303).
+
 ---
 
 ## Hooks (`src/hooks/`)

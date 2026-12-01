@@ -360,6 +360,16 @@ const response = await ClientApi.get<ApiResponse<MyType>>('/api/...', { params }
 const response = await ClientApi.post('/api/...', body);
 ```
 
+### `socketHelpers.ts`
+Shared pieces of the STOMP sockets (`sockjs-client` + `stompjs`). Since sc-48303 the scheduler requires the user's JWT on `CONNECT`.
+
+| Export | Purpose |
+|--------|---------|
+| `getSocketConnectHeaders()` | `{ Authorization: 'Bearer <session_key>' }` from `tokenManager`, read on every call so a refreshed key is used; `{}` without a session key. Pass it to every `stompClient.connect(getSocketConnectHeaders(), onConnect, onError)`, never `{}` |
+| `getSocketSessionId(socket)` | SockJS session id from the transport url; goes into the message body as `session_id` |
+
+A long-lived socket calls `await tokenManager.ensureFreshSessionKey()` before it reconnects: it refreshes the key when `session_key_expires_at` is within five minutes (a tab that slept past the proactive refresh) and returns the stored key otherwise or when the refresh fails. A socket does not connect at all without a session key (candidate-list guests, signed out).
+
 ### `forActions.ts`
 Error handling and access data for API calls:
 
