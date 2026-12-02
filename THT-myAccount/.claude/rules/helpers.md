@@ -274,6 +274,7 @@ Indeed Smart Fit Score (0–100) of an Indeed applicant (sc-46409). Copy and the
 |----------|---------|
 | `formatSmartFitScore(score)` | The score rounded to a whole number as a string (`87.12` → `87`, `64.5` → `65`, `0` → `0`); `null` for `null`, `undefined`, `NaN`, `Infinity` or a value outside 0–100. A missing score is never shown as `0`: render nothing or `SMART_FIT_SCORE_EMPTY` (`–`) |
 | `withSmartFitScoreField(fields, isGuest)` | Adds `smart_fit_score` to a `view/custom` field list for a company user; returns the list unchanged for a guest (the guest endpoint always returns `null` and answers 400 on fields an older back end does not know) |
+| `withoutUnknownSmartFitScore(candidate)` | Drops `smart_fit_score` from a list row when it is `null` or `undefined`, keeps a number (`0` included). `CandidateProvider` applies it to the incoming row, so the profile asks `view/custom` for the score: the rows of **Candidates** (`/api/common/search/internal`) and of saved candidate lists always carry `smart_fit_score: null` (sc-48386) |
 
 The badge itself is `templates/SmartFitScore` (`score` prop, renders nothing without a score). In the job's candidate list the column and the minimum-score filter are shown by `selectIsSmartFitScoreAvailable` from `store/slices/jobPostsCandidates`: the job has scored candidates (`has_smart_fit_scores`), or the list is sorted or filtered by the score.
 
