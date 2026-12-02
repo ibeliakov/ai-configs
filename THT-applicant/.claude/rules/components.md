@@ -124,7 +124,7 @@ Candidate-facing flows (the assessment today; the one-way interview, application
 |---|---|
 | `CandidateFlowLayout` | Page shell: top bar (back button, progress, `status` and `actions` slots, text size), scrolling content card (`variant="flat"` for chat), fixed footer slot, Powered by. `scrollKey` resets the scroll on page changes |
 | `CandidateFlowFooter` | Sticky footer actions (`note`, `secondary`, `primary`), rendered through a portal into the layout |
-| `FlowButton` | Buttons: `primary`, `secondary`, `danger`, `bar`, `link`; `size="medium"` (44 px) inside cards |
+| `FlowButton` | Buttons: `primary`, `secondary`, `danger`, `bar`, `link`; `record` and `stop` (a 56 px red round mark, a white square inside for `stop`, with the label beside it: start and stop of a recording); `size="medium"` (44 px) inside cards |
 | `FlowHeading` | Eyebrow, title, lead (`size` `page`, `dialog`, `section`) |
 | `FlowStatus` / `FlowLoading` / `FlowDialog` | Status screens (icon or badge in a circle, title, text, actions), loading states, modal dialogs |
 | `ChoiceCard` / `ChoiceCardGroup` / `ChoiceMark` | Radio and checkbox options as cards (`row` or image `tile`, icon, description) |
@@ -133,6 +133,12 @@ Candidate-facing flows (the assessment today; the one-way interview, application
 | `FactList` / `NumberedList` | Icon facts or rules; numbered steps |
 | `TroubleshootGuide` | "Fix it step by step" help: steps, actions, optional collapse and problem chips |
 | `MediaStage` | Camera, video or image frame with a live/recording chip and an overlay |
+| `ImageLightbox` | An image at full size in a dialog (`image: { url, label, cacheBust? }`, open while `image` is not `null`; `onClose`). Pass `cacheBust: false` for a signed URL: by default `MediaFile` adds `?t=` (`nocacheUrl`), which breaks the signature |
+| `MicSelect` | Microphone picker: a native `<select>` (`aria-label="Microphone"`, 52 px, 17 px text so iOS does not zoom) over `mics`; a disabled `Choose a microphone` placeholder when `selectedMicId` is not in the list, `No microphone found` and disabled without mics |
+| `MicLevelMeter` | Live microphone level (`level` 0–1, `role="meter"`) with `We can hear you` once `heard`, else `Say something to test your microphone`; optional `micName` above it; `size="compact"` |
+| `MicFixPanel` | Danger `Callout` when the microphone fails (`reason` `disconnected`, `no_sound`, `not_heard`): the title and text in a `role="alert"` region, `MicSelect`, a compact `MicLevelMeter` without the name, the checks to try, and a retry button when `onRetry` is given (`Try again` / `Record again`) |
+| `RecruiterMessage` | The recruiter's message in a `Callout`, `signature` as its footer |
+| `RecruiterVideo` | The recruiter's video in a `MediaStage`: native controls, `playsInline`, `preload="metadata"`, `label` as the accessible name; `onError` for a broken or expired link (the question video reads a fresh URL once, then shows a message) |
 | `DemographicSurveyFields` | The demographic survey questions (controlled `value`/`onChange`, `texts` from the caller) |
 
 Styles for these flows use the `$candidate_*` tokens from `styles/custom/variables.scss` and the mixins from `styles/custom/_candidate-flow.scss` (`flow-sm`, `flow-focus`, `flow-card-padding`, `flow-eyebrow`, `flow-title`, `flow-lead`, `flow-text`, `flow-note`), imported right after the variables:
@@ -142,11 +148,50 @@ Styles for these flows use the `$candidate_*` tokens from `styles/custom/variabl
 @import 'styles/custom/candidate-flow';
 ```
 
+Three more mixins serve the screens of a flow (the recorded interview uses them throughout):
+
+- `flow-screen` — the container of a screen: card padding and a column with a 24 px gap (20 px on phones). Use it for a new screen instead of writing the padding, column and gap again
+- `flow-question-text` — question text as the recruiter typed it: line breaks kept (`pre-line`), long words wrapped anywhere
+- `flow-stage-height` — the height cap of a camera or video stage: 44 % of the viewport height, 30 % on phones
+
+## Recorded interview screens
+
+The candidate's recorded answers of the one-way interview redesign (`flow: 'recorded_v1'`; a `legacy` link keeps `components/pages/Interview` and `components/views/Interview`, which are not changed). Helpers, hooks and the API are in `helpers.md` ("Recorded interview"); routing in `routing.md`.
+
+```
+components/pages/
+  RecordedInterview/        ← live page: provides liveInterviewApi, loads the root, CandidateFlowLayout (back link to the to-do list, progress, HeaderActions)
+  InterviewPreview/         ← /interview-preview: handshake with the myAccount builder, createPreviewApi, "Preview: nothing is saved" chip
+  InterviewLinkCheck/       ← reads the root in the browser when the SSR settings read failed, then RecordedInterview or today's invalid-link page
+components/views/RecordedInterview/
+  RecordedInterviewFlow.tsx ← one screen at a time, by the slice's InterviewScreen
+  constants.ts              ← LOADING_TITLE, SAVE_AND_FINISH_LATER, SAVED_SCREEN
+  components/
+    slots.types.ts          ← props of the screen groups
+    InterviewProviders/     ← take store (memory store in the preview), upload queue, camera and microphone
+    HeaderActions/          ← upload status and Save and finish later in the top bar
+    EntryScreens/           ← welcome, privacy
+    SetupScreens/           ← format choice, device check
+    PrepIntro/              ← intro of a question with prep time
+    QuestionScreen/         ← recorded question (RecordingArea, useFinalSubmit)
+    MultipleChoiceQuestion/
+    QuestionMedia/          ← question video and attachments (AttachmentList, ImageLightbox)
+    ReviewScreen/           ← review before submit (ReviewRow, ReviewPlayer, useReviewRows)
+    StatusScreens/          ← unavailable, past due, saved, upload failed, confirmation (statusTexts.ts)
+  hooks/
+    useFlowProgress.ts      ← progress segments and scroll key for CandidateFlowLayout
+    useUploadFailureGate.ts ← opens the upload failed screen from welcome, prep intro, question or review when an upload failed and the slice is not busy
+```
+
+- The screen is `state.recordedInterview.screen`; move with the slice (`goTo`, `goToNextAfter` and the command thunks of `store/slices/recordedInterview`), never with the router.
+- A screen takes the API from `useInterviewApi()`, the take store from `useTakeStore()`, the queue from `useUploadQueue()` and the camera and microphone from `useInterviewMedia()`. It never creates them, so the preview page runs the same screens on its in-memory API and store.
+- Screens are built from the kit above and their containers use `flow-screen`.
+
 ## Redux
 
 Always use typed dispatch — never raw `useDispatch`:
 ```typescript
-import { useAppDispatch } from '@src/hooks/useAppDispatch';
+import useAppDispatch from '@src/hooks/useAppDispatch';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@src/store/configureStore';
 ```

@@ -15,7 +15,8 @@ pages/
   application-form/
     index.tsx            → /application-form
   interview/
-    [id].tsx             → /interview/:id   (dynamic route)
+    [hash].tsx           → /interview/:hash   (dynamic route)
+  interview-preview.tsx  → /interview-preview (client only)
 ```
 
 ## Adding a new route
@@ -61,6 +62,19 @@ export const getServerSideProps = wrapper.getServerSideProps(
 ```
 
 In development, subdomain may come from query params (`?subdomain=...`).
+
+## One-way interview routes
+
+### `/interview/[hash]`
+The page decides between today's interview and the recorded answers of the redesign by the assignment's `flow`. The decision is in `page_helpers/recordedInterviewPage.ts`, so it is tested without Next.js (`pages/` is outside the vitest include):
+
+- `getServerSideProps` reads `GET /api/candidate/interview/settings` (`getInterviewSettings`) and passes it to `resolveInterviewPage(hash, query, { readSettings, reportError })`, which returns an `InterviewPageDecision`: `recorded` when `flow` is `recorded_v1` (with `privacyAccepted` from `privacy_policy_viewed` and `cameFromToDo` from `isFromToDo(query)`), `legacy` for anything else, `check` (with a new `checkId`) when the read fails, after `reportError`.
+- `toInterviewPageProps(hash, decision)` makes the page props (`InterviewPageProps`): `recorded` renders `components/pages/RecordedInterview`, `check` renders `components/pages/InterviewLinkCheck` (reads the root in the browser and then shows the recorded flow or today's invalid-link page), `legacy` renders today's `components/pages/Interview` unchanged. An error outside the decision gives `empty` (`components/pages/Empty`).
+- Each recorded page is keyed by the hash, so another link mounts a fresh page.
+- Only recorded links built by the to-do list carry `?from=to-do` (`buildInterviewHref`); emails and SMS keep `?track_code=` and never carry `from`.
+
+### `/interview-preview`
+Preview as candidate from the myAccount interview builder. `pages/interview-preview.tsx` loads `components/pages/InterviewPreview` with `next/dynamic` and `ssr: false`: no SSR, no API read. The page needs `?session=<id>` and the builder tab as `window.opener`: it posts `tht-ri-preview:ready` to the opener's origin (`getAllowedOpenerOrigin`), waits up to 20 s for `tht-ri-preview:body` or `tht-ri-preview:error`, keeps the body in `sessionStorage` for reloads and runs the recorded flow on `createPreviewApi(body)`. Opened without the session or the opener, it says to open the preview from the builder. Nothing is sent to the candidate API.
 
 ## Special Next.js files
 

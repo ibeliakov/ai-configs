@@ -69,7 +69,7 @@ When writing new Redux code, follow the existing switch-case pattern in the near
 ## Redux — accessing state
 
 ```typescript
-import { useAppDispatch } from '@src/hooks/useAppDispatch';
+import useAppDispatch from '@src/hooks/useAppDispatch';
 import { useSelector } from 'react-redux';
 import type { RootState } from '@src/store/configureStore';
 ```

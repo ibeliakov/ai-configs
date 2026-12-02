@@ -167,6 +167,8 @@ Contains rule builders for: email, password, phone, URL, postal code, company na
 
 `getDueDateInterviewLinkRule(interviewId, interviewName, dueDatePath = 'due_date')` — body rule of a one-way interview email with a due date: while the due date field has a value, the body must hold that interview's link token, bare or labelled (`{{candidate_interview_<id>_url}}`, `{{candidate_interview_<id>_url::label}}`). The message comes from `getDueDateInterviewLinkMessage(interviewName)`. Give the body field `dependencies={['due_date']}`, so picking or clearing the date checks it again.
 
+`getTodayOrLaterDateRules(label, message)` — a required date that is today or later (`disabledPastDate` of `helpers/date`); a past day fails with `message`. Used by the Change due date modal of the one-way card.
+
 When you need form validation — check `rulesFields.ts` first. If the rule doesn't exist yet, add it there.
 
 ### `schedulingLinkFields.ts`
@@ -220,13 +222,14 @@ Single-candidate components should use the `useSmsConsentBlock` hook instead of 
 `getSmsConsentBlock` directly — it reads the A2P registration state from Redux.
 
 ### `candidateProfileTabs.ts`
-The candidate profile's two tab columns keep the tab the user picked while the markers reload (`views/CandidateProfile/CandidateProfile`):
+The candidate profile's two tab columns (`views/CandidateProfile/CandidateProfile`) and the candidate drawer keep the tab the user picked while the markers reload:
 
 | Export | Purpose |
 |--------|---------|
 | `keepPickedProfileTabs(picked, defaults, tabs)` | `{ activeTabs, picked }`: a column keeps its picked tab while that tab is still visible in it, else takes the default; picks that no longer apply are dropped |
 | `currentProfilePicks(selection, candidateId, urlTab)` | `selection` is the recorded `ProfileTabSelection` (`{ candidateId, picked, urlTab }`); returns its `picked` (`PickedProfileTabs`: optional `left`, `right`), or `{}` once the candidate or the `tab` URL parameter changed |
 | `profileColumnOf(columnsType)` | `left`; anything else is `right` |
+| `keepPreviewTab(current, defaultTab, keepCurrent, visibleTabs)` | The candidate drawer (`views/CandidateProfile/components/Tabs/CandidatePreviewTabs`) after its defaults run again: `current` while `keepCurrent` (same candidate, no Assessments reveal) and it is among `visibleTabs`, else `defaultTab` |
 
 Types: `ProfileColumnTabs`, `ProfileColumn`, `PickedProfileTabs`, `ProfileTabSelection`.
 
@@ -552,7 +555,7 @@ Reading a failed recorded-interview request. Branch on the parsed code, never on
 | `joinUniqueErrorMessages(errors)` | The non-empty messages of a `{ key: message }` map without duplicates, joined with a space: one line for the field errors that have no field on the screen (the builder's `otherErrors` from `splitDraftFieldErrors`) |
 
 ### `pendingBackend.ts`, `devMocks.ts`
-Features the UI is built for but the backend does not serve yet. `RecordedInterviewPendingFeature`: `followups`, `preview`, `retry_processing`, `summary`; `RECORDED_INTERVIEW_PENDING_BACKEND` holds the flag of each, set to `false` when its endpoint ships. Media, attachments, templates, no deadline, recorded voice, unassign, allowed formats and downloads are live and use no dev mocks.
+Features the UI is built for but the backend does not serve yet. `RecordedInterviewPendingFeature`: `followups`, `retry_processing`, `summary`; `RECORDED_INTERVIEW_PENDING_BACKEND` holds the flag of each, set to `false` when its endpoint ships. Media, attachments, templates, no deadline, recorded voice, unassign, allowed formats, downloads and Preview as candidate are live and use no dev mocks.
 
 | Export | Purpose |
 |--------|---------|
@@ -676,7 +679,7 @@ Round trips to the builder from screens that keep their own state, on top of `us
 | `readToDoCreatorReturn(location, companyJobpostingId)` | `{ state, pickedInterviewId }` after the builder: the creator state, checked field by field (`null` when anything is off or the job differs), and the saved interview, else the one picked before |
 | `serializeToDoCreatorState(state)` / `restoreToDoCreatorState(value)` | The state as plain JSON / back, with the checks |
 
-Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` (`items`, `total`, `loading`, `failed`, `reload`, `refresh`) and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`, `readSource(definitionId)`, `resetList()`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `refresh`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` (`save`, `read(interviewTemplateId)`, `refreshList()`) from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode). On the list hooks, `reload` reads page 0 of the hook's own query again (job and keyword for definitions, keyword for templates). `refresh` forces a fresh read of the list after a picked source turned out to be missing. `readSource` reads a definition in full without making it the open one; `read` reads a template detail through the thunk of `useRecordedInterviewTemplate`, so the slice stores it as the current template (a 404 marks it missing). Both resolve with the result and reject with the axios error (*Use a template*). `resetList()` drops the stored definitions list, so the next list hook that mounts reads it again. `refreshList()` does what the templates list `refresh` does.
+Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` (`items`, `total`, `loading`, `failed`, `reload`, `refresh`) and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`, `readSource(definitionId)`, `preview(definition)`, `resetList()`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `refresh`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` (`save`, `read(interviewTemplateId)`, `refreshList()`) from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode). On the list hooks, `reload` reads page 0 of the hook's own query again (job and keyword for definitions, keyword for templates). `refresh` forces a fresh read of the list after a picked source turned out to be missing. `readSource` reads a definition in full without making it the open one; `read` reads a template detail through the thunk of `useRecordedInterviewTemplate`, so the slice stores it as the current template (a 404 marks it missing). Both resolve with the result and reject with the axios error (*Use a template*). `resetList()` drops the stored definitions list, so the next list hook that mounts reads it again. `refreshList()` does what the templates list `refresh` does. `preview(definition)` posts the definition (`toDefinitionPayload` with the legacy video URLs) to `POST /api/v2/myaccount/recorded-interviews/preview`, then reveals every prep question with `POST …/preview/questions/start`, all in parallel, and merges them in (`previewBody.ts`); it resolves with the candidate body (`InterviewPreviewBody`), or `undefined` without a company scope, and rejects with the axios error without a toast (read it with `getRecordedInterviewError`).
 
 The helpers below serve the candidate card's Interview tab (`views/CandidateProfile/components/Interview`).
 
@@ -761,6 +764,22 @@ Recording downloads, used by `useRecordedInterviewDownload` (`store/slices/recor
 | `startBrowserDownload(url, fileName)` | Starts the download of a signed URL through a temporary `<a download>` |
 | `getRecordedInterviewDownloadKey(request)` | `assignment:submission:type:answer` (`all` for the zip): tells which download button is pending |
 
+### `previewHandshake.ts`, `previewBody.ts`
+Preview as candidate from the builder (interview mode): the builder opens the applicant page `/interview-preview?session=<uuid>` in a named tab and answers its `ready` message with the candidate body or an error. The messages are the applicant's `previewMessages.ts` protocol; keep both sides in step. The builder hook is `views/RecordedInterviewBuilder/hooks/useInterviewPreview.ts`.
+
+| Export | Purpose |
+|--------|---------|
+| `PreviewMessage` | `tht-ri-preview:ready` (the tab to the builder), `tht-ri-preview:body` with `body` or `tht-ri-preview:error` with `message` (the builder to the tab); every message carries the `session` |
+| `PREVIEW_WINDOW_NAME` | `tht-interview-preview`: one tab, reused by the next preview |
+| `getApplicantOrigin(applicantUrl = APPLICANT_URL)` | The origin of an `http` or `https` URL, else `null` (the preview is then not available) |
+| `getPreviewUrl(session, applicantUrl = APPLICANT_URL)` | `<applicant>/interview-preview?session=<session>`, trailing slashes dropped, the session encoded |
+| `isPreviewReady(event, peer)` | A `ready` message for `peer.session` from `peer.tab` and `peer.origin` (`PreviewPeer`) |
+| `toPreviewMessage(session, reply)` | `PreviewReply` (`{ body }` or `{ message }`) → the `body` or `error` message |
+| `startPreviewHandshake(peer, timeoutMs = PREVIEW_HANDSHAKE_TIMEOUT_MS)` | Listens for the tab's `ready` and returns `{ reply, stop }`: the first `reply(result)` is posted once both the ready message and the result are there, in either order; later replies are ignored. It stops itself after posting or after `timeoutMs` (60 s); `stop()` before a new preview |
+| `isRecord(value)` | A non-null object that is not an array (the guard both preview helpers use) |
+| `getHiddenPreviewQuestionIds(body)` | Ids of the body's questions with a numeric `prep_seconds`: the backend hides their content until `…/preview/questions/start` |
+| `revealPreviewQuestions(body, entries)` | Copies `text`, `options`, `attachments` and `question_media` of each revealed question (`RevealedPreviewEntry` `[questionId, question]`, from `PreviewQuestionStart.question`) into the body; a field the reveal leaves out, or an entry without a question, keeps the question as it was |
+
 ---
 
 ## Hooks (`helpers/hooks/`)
@@ -788,6 +807,7 @@ Recording downloads, used by `useRecordedInterviewDownload` (`store/slices/recor
 | `useOpenRecordedInterviewBuilder` | `hooks/useOpenRecordedInterviewBuilder.ts` | Returns `(entry) => void`, which pushes the interview builder (`getRecordedInterviewBuilderPath(jobPostId)` of `PATH_RECORDED_INTERVIEW_BUILDER`, `/one-way-interview-builder/:company_jobposting_id?`) with `location.state` = `{ recordedInterviewBuilder: entry }` (key `RECORDED_INTERVIEW_BUILDER_ENTRY_KEY`), entry = `{ jobPostId, definitionId, mode: 'interview' \| 'template', from: 'processing' \| 'todo' \| 'list' \| 'templates', returnPath, backLabel, context?, interviewTemplateId? }`. The builder reads the entry from under that key with `readRecordedInterviewBuilderEntry(location)` (`null` without a string `returnPath` or a known `mode`) and leaves with `returnFromRecordedInterviewBuilder(history, entry, result)`, which pushes `returnPath` with `location.state` = `{ recordedInterviewBuilderResult: payload }` (key `RECORDED_INTERVIEW_BUILDER_RESULT_KEY`), payload = `{ outcome: 'saved' \| 'cancelled', definitionId, isNew, from, context? }` (`from` and `context` default to the entry's; `result` may pass either and then overrides it); the calling screen reads the payload from under that key with `readRecordedInterviewBuilderResult(location)` (`null` without a known `outcome`). A route test builds the state with these wrappers, never the bare entry or payload. `context` carries the caller's own state through the round trip (`helpers/recordedInterviews/processingBuilder.ts`, `toDoCreatorState.ts`) |
 | `useSortableMove` | `hooks/useSortableMove.ts` | `(ids, onMove)` → `{ sensors, onDragEnd }` for a `@dnd-kit` sortable list: pointer drag after 8 px and keyboard reordering, `onMove(from, to)` called with the indexes. `getSortableMove(ids, event)` is the pure part. Used by the builder's question list and answer options |
 | `useRecheckWhenInterviewEnds` | `hooks/useRecheckWhenInterviewEnds.ts` | `(events)` → the clock reading of this render (`checkedAt`, ms). Re-renders 1 ms after the soonest upcoming booking ends, so a booking moves from Upcoming to Past on its own. Pass `checkedAt` as `now` to the `scheduledInterviews.ts` helpers |
+| `usePauseMediaWhenHidden` | `hooks/usePauseMediaWhenHidden.ts` | `(rootRef)`: a `ResizeObserver` on the root; when the root stops being displayed (it or an ancestor gets `display: none`, e.g. a profile tab hidden by `BlockNoneContainer`), every `audio` and `video` inside is paused (`pauseMediaWithin`). Nothing resumes by itself; a real resize pauses nothing; does nothing without `ResizeObserver`. Used by the Interview tab (`InterviewSections`) |
 
 Unsaved-changes guards live in `templates/UnsavedChanges`: `useUnsavedChangesScope()` + `UnsavedChangesProvider` create a nested scope that renders the shared `UnsavedChangesModal` (the `RouterPrompt` modal) for `scope.confirmDiscard(action)`; inputs call `useReportUnsavedChanges(isDirty)` (no-op outside a provider). Dirty means "value differs from the initial value", never "touched".
 
