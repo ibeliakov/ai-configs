@@ -326,6 +326,18 @@ Return to the requested page after the login:
 | `LOGIN_REDIRECT_PARAM` | `redirect_to` — the query parameter of the login page `/` that carries the page a signed-out user asked for |
 | `getLoginRedirect(search, allowedPaths)` | The `redirect_to` target as `pathname + search + hash`, or `null` when it leaves the app origin or its path matches none of `allowedPaths`. `authWrapper.ts` passes every guarded route pattern plus `LEGACY_PATHS`, so `/storage/...` files stay with `storageRedirect.ts` |
 
+### `companySignIn.ts`
+Tells the backend which company a fresh sign-in entered (sc-48181, MGMT MCP `no_login`). The login, PIN verify, social and payroll responses may carry `company_sign_in_token`; the first explicit pick in the company picker sends it with that company.
+
+| Export | Purpose |
+|--------|---------|
+| `captureCompanySignInToken(token?)` | Keeps the token for this tab only (`sessionStorage` key `company_sign_in_token`) with a 10-minute expiry; a sign-in without a token drops the previous one. Called in `successLogon` |
+| `takeCompanySignInToken()` | Reads and forgets the token; `null` when it is missing or expired |
+| `clearCompanySignInToken()` | Forgets the token without sending it — a company group was picked first |
+| `submitCompanySignIn(companyId)` | Takes the token and sends `POST /api/auth/login/company` `{ company_id, company_sign_in_token }` with a 2-second timeout; never throws and shows nothing. No token — no request |
+
+Only `CompanyListComponent` (**Select**, **Open in new Tab**) calls `submitCompanySignIn`. The single-company auto-entry, `redirect_to` returns and company switching send nothing: switching opens the same picker, and the token is already gone by then. `clearSession` drops the token with the rest of `sessionStorage`.
+
 ### `aiToolsAuthorization.ts`
 OAuth request of an AI tool (User MCP):
 
