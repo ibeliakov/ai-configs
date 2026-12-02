@@ -256,6 +256,15 @@ Job post utilities:
 | `getJobPostLocation({ jobpost_city, jobpost_state, jobpost_country })` | Location line of a job post as `city, state, country` from the parts that are present (nulls allowed), or `Remote` |
 | `applyOwnNotificationTypes(notifications, { user_id, job_notification_types, user_notification_types })` | The job's `notifications` after one user saved their own set: one entry per type of `job_notification_types`, that user added to or removed from each, other recipients kept |
 
+### `pipelineStatuses.ts`
+Moving a job's candidates to another pipeline (Processing → **Update pipeline**, sc-48603):
+
+| Function | Purpose |
+|----------|---------|
+| `mapStatusTransfers(sources, targets)` | `{ [company_jobposting_status_id]: target status_name }` for every current status: the target with the same name (exact after trimming, then ignoring case), else the `new_candidate` target, else the first one; `{}` while `targets` is empty. The value is the target's exact name — `POST …/statuses/init` matches `new_status_name` by `TRIM(status_name)` |
+
+For **Use default pipeline** the targets are the statuses of the company's default job posting template (`getDefaultJobPostingTemplateAPI` in `store/slices/jobPostingTemplates/api`), not Templates → Statuses: that is what the back end copies. Without a default template, or on the template itself, the back end keeps the pipeline, so the targets are the job's own statuses.
+
 ### `urlBuilders.ts`
 Scoped links (the `/c/…` or `/cg/…/c/…` prefix comes from `buildPath`):
 
@@ -275,8 +284,34 @@ Indeed sponsored-campaign display and the restart form (sc-45559):
 | `getIndeedReasonCopy(reason)` | Plain-language copy of a `non_spending_reasons` entry (`INDEED_REASON_COPY`), falls back to Indeed's description |
 | `getRedReasons(reasons)` / `getRestartableReason(reasons)` | Reasons that stop spending (`INDEED_RED_REASONS`) / the first one a restart fixes (`INDEED_RESTARTABLE_REASONS`, never a pause) |
 | `toIndeedRestartFormValues(values, type)` / `buildIndeedRestartBody(...)` / `getIndeedRestartEndDateKey(values)` | `restart-defaults` → form values → `POST …/campaign/restart` body; a target end date stays a target |
+| `getIndeedStoppedReasonType(stopped)` / `getIndeedStoppedReasonCopy(stopped)` | The reason to show for an `indeed_sponsorship_stopped` object (sc-47999): a restartable one first (`INDEED_STOPPED_REASON_PRIORITY`), then the account budget; copy is `null` for an unknown reason |
+| `isIndeedStoppedRestartable(stopped)` | Whether Restart can help; `false` when the only reason is `ACCOUNT_MONTHLY_BUDGET_HIT` |
+| `getIndeedStoppedFacts(stopped)` | `$200 monthly budget · Since Nov 12, 2026, no end date`, empty string without data |
 
 Any surface quoting an Indeed budget or duration renders `templates/IndeedDisclaimer` (`variant="compact"` in tight spots).
+
+The stopped state itself comes from the `indeedStoppedCampaigns` slice: `useStoppedIndeedCampaigns()` loads the company list for the global banner (once per company, again when marked stale or older than 10 minutes), `useIndeedSponsorshipStopped(jobId, fallback)` gives the state of one job — the loaded list wins, the job's own `indeed_sponsorship_stopped` field is the fallback. After a successful restart show the toast with `helpers/hooks/useIndeedRestartNotice`.
+
+### `smartFitScore.ts`
+Indeed Smart Fit Score (0–100) of an Indeed applicant (sc-46409). Copy and the field name are in `constants/indeed.ts` (`SMART_FIT_SCORE_*`):
+
+| Function | Purpose |
+|----------|---------|
+| `formatSmartFitScore(score)` | The score rounded to a whole number as a string (`87.12` → `87`, `64.5` → `65`, `0` → `0`); `null` for `null`, `undefined`, `NaN`, `Infinity` or a value outside 0–100. A missing score is never shown as `0`: render nothing or `SMART_FIT_SCORE_EMPTY` (`–`) |
+| `withSmartFitScoreField(fields, isGuest)` | Adds `smart_fit_score` to a `view/custom` field list for a company user; returns the list unchanged for a guest (the guest endpoint always returns `null` and answers 400 on fields an older back end does not know) |
+| `withoutUnknownSmartFitScore(candidate)` | Drops `smart_fit_score` from a list row when it is `null` or `undefined`, keeps a number (`0` included). `CandidateProvider` applies it to the incoming row, so the profile asks `view/custom` for the score: the rows of **Candidates** (`/api/common/search/internal`) and of saved candidate lists always carry `smart_fit_score: null` (sc-48386) |
+
+The badge itself is `templates/SmartFitScore` (`score` prop, renders nothing without a score). In the job's candidate list the column and the minimum-score filter are shown by `selectIsSmartFitScoreAvailable` from `store/slices/jobPostsCandidates`: the job has scored candidates (`has_smart_fit_scores`), or the list is sorted or filtered by the score.
+
+### `indeedStoppedBanner.ts`
+Per-user close of the "Indeed sponsorship has stopped" banner, kept in `localStorage` under `indeed_sponsorship_stopped_dismissed:{userId}:{companyId}` (sc-47999):
+
+| Function | Purpose |
+|----------|---------|
+| `readIndeedStoppedBannerDismissal(userId, companyId)` | Stored `{ since }` or `null`; never throws when the storage is unavailable |
+| `saveIndeedStoppedBannerDismissal(userId, companyId, items)` | Stores the latest `since` of the items the user saw and returns it |
+| `isIndeedStoppedBannerDismissed(items, dismissal)` | `true` until an item with a later `since` appears |
+| `getLatestIndeedStoppedSince(items)` | Latest `since` of a list, `null` when none |
 
 ### `jobBoardRepublication.ts`
 Job-board republication after unpause (sc-43517):
@@ -308,6 +343,26 @@ Return to a storage file after the login:
 | `captureStorageRedirect(search)` | Remembers the `redirect_to` target the `/storage` proxies send a signed-out browser to (`localStorage` key `storage_redirect_to`); only relative storage proxy paths are accepted, so it is no open redirect. Called once at boot in `src/index.tsx` |
 | `takeStorageRedirect()` | Reads and forgets the remembered file; `finalizeLogon` opens it instead of reloading the page |
 | `clearStorageRedirect()` | Forgets the remembered file without opening it — for a page whose login must return to itself (the AI tool approval page) |
+
+### `loginRedirect.ts`
+Return to the requested page after the login:
+
+| Function | Purpose |
+|----------|---------|
+| `LOGIN_REDIRECT_PARAM` | `redirect_to` — the query parameter of the login page `/` that carries the page a signed-out user asked for |
+| `getLoginRedirect(search, allowedPaths)` | The `redirect_to` target as `pathname + search + hash`, or `null` when it leaves the app origin or its path matches none of `allowedPaths`. `authWrapper.ts` passes every guarded route pattern plus `LEGACY_PATHS`, so `/storage/...` files stay with `storageRedirect.ts` |
+
+### `companySignIn.ts`
+Tells the backend which company a fresh sign-in entered (sc-48181, MGMT MCP `no_login`). The login, PIN verify, social and payroll responses may carry `company_sign_in_token`; the first explicit pick in the company picker sends it with that company.
+
+| Export | Purpose |
+|--------|---------|
+| `captureCompanySignInToken(token?)` | Keeps the token for this tab only (`sessionStorage` key `company_sign_in_token`) with a 10-minute expiry; a sign-in without a token drops the previous one. Called in `successLogon` |
+| `takeCompanySignInToken()` | Reads and forgets the token; `null` when it is missing or expired |
+| `clearCompanySignInToken()` | Forgets the token without sending it — a company group was picked first |
+| `submitCompanySignIn(companyId)` | Takes the token and sends `POST /api/auth/login/company` `{ company_id, company_sign_in_token }` with a 2-second timeout; never throws and shows nothing. No token — no request |
+
+Only `CompanyListComponent` (**Select**, **Open in new Tab**) calls `submitCompanySignIn`. The single-company auto-entry, `redirect_to` returns and company switching send nothing: switching opens the same picker, and the token is already gone by then. `clearSession` drops the token with the rest of `sessionStorage`.
 
 ### `aiToolsAuthorization.ts`
 OAuth request of an AI tool (User MCP):
@@ -376,6 +431,16 @@ const response = await ClientApi.get<ApiResponse<MyType>>('/api/...', { params }
 const response = await ClientApi.post('/api/...', body);
 ```
 
+### `socketHelpers.ts`
+Shared pieces of the STOMP sockets (`sockjs-client` + `stompjs`). Since sc-48303 the scheduler requires the user's JWT on `CONNECT`.
+
+| Export | Purpose |
+|--------|---------|
+| `getSocketConnectHeaders()` | `{ Authorization: 'Bearer <session_key>' }` from `tokenManager`, read on every call so a refreshed key is used; `{}` without a session key. Pass it to every `stompClient.connect(getSocketConnectHeaders(), onConnect, onError)`, never `{}` |
+| `getSocketSessionId(socket)` | SockJS session id from the transport url; goes into the message body as `session_id` |
+
+A long-lived socket calls `await tokenManager.ensureFreshSessionKey()` before it reconnects: it refreshes the key when `session_key_expires_at` is within five minutes (a tab that slept past the proactive refresh) and returns the stored key otherwise or when the refresh fails. A socket does not connect at all without a session key (candidate-list guests, signed out).
+
 ### `forActions.ts`
 Error handling and access data for API calls:
 
@@ -424,7 +489,7 @@ Login 2FA (sc-46832): the code is bound to the `mfa_token` that `/api/auth/login
 Branch on `code`, never on the message text. A 401 from these endpoints is not toasted by `handleError`, so show `message` explicitly.
 
 ### `authWrapper.ts`
-Route guards (`userIsAuthenticatedRedir`, `userRoleIsAdminRedir`, etc.).
+Route guards (`userIsAuthenticatedRedir`, `userRoleIsAdminRedir`, etc.). A signed-out user is sent to the login with `?redirect_to=` and returned there after sign-in (`loginRedirect.ts`).
 **Legacy file — do not modify.** See [routing.md](routing.md) for usage context.
 
 ### `componentsWrappers.tsx`
