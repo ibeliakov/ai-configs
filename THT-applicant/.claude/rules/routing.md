@@ -74,7 +74,12 @@ The page decides between today's interview and the recorded answers of the redes
 - Only recorded links built by the to-do list carry `?from=to-do` (`buildInterviewHref`); emails and SMS keep `?track_code=` and never carry `from`.
 
 ### `/interview-preview`
-Preview as candidate from the myAccount interview builder. `pages/interview-preview.tsx` loads `components/pages/InterviewPreview` with `next/dynamic` and `ssr: false`: no SSR, no API read. The page needs `?session=<id>` and the builder tab as `window.opener`: it posts `tht-ri-preview:ready` to the opener's origin (`getAllowedOpenerOrigin`), waits up to 20 s for `tht-ri-preview:body` or `tht-ri-preview:error`, keeps the body in `sessionStorage` for reloads and runs the recorded flow on `createPreviewApi(body)`. Opened without the session or the opener, it says to open the preview from the builder. Nothing is sent to the candidate API.
+Preview as candidate from the myAccount interview builder. `pages/interview-preview.tsx` loads `components/pages/InterviewPreview` with `next/dynamic` and `ssr: false`: no SSR, no API read. The page needs `?session=<id>` and then gets the body in two ways:
+
+1. Stored body first: `readStoredPreviewBody(session)` returns the body kept in `sessionStorage` when it passes `isPreviewBody`. With one, the preview starts at once, without `window.opener` and without a message: a reload of the preview tab works after the builder tab is closed.
+2. Handshake otherwise: the builder tab as `window.opener` and a known builder origin (`getAllowedOpenerOrigin`) are required. The page posts `tht-ri-preview:ready` to that origin and waits up to 20 s. `tht-ri-preview:body` is stored for reloads and starts the preview; `tht-ri-preview:error` shows its message; no answer in 20 s says that the builder did not send the interview.
+
+Without a session, or without a stored body and an opener or origin, it says to open the preview from the builder. The flow runs on `createPreviewApi(body)`; nothing is sent to the candidate API.
 
 ## Special Next.js files
 
