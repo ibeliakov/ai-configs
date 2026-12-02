@@ -231,6 +231,15 @@ Job post utilities:
 | `getJobPostLocation({ jobpost_city, jobpost_state, jobpost_country })` | Location line of a job post as `city, state, country` from the parts that are present (nulls allowed), or `Remote` |
 | `applyOwnNotificationTypes(notifications, { user_id, job_notification_types, user_notification_types })` | The job's `notifications` after one user saved their own set: one entry per type of `job_notification_types`, that user added to or removed from each, other recipients kept |
 
+### `pipelineStatuses.ts`
+Moving a job's candidates to another pipeline (Processing → **Update pipeline**, sc-48603):
+
+| Function | Purpose |
+|----------|---------|
+| `mapStatusTransfers(sources, targets)` | `{ [company_jobposting_status_id]: target status_name }` for every current status: the target with the same name (exact after trimming, then ignoring case), else the `new_candidate` target, else the first one; `{}` while `targets` is empty. The value is the target's exact name — `POST …/statuses/init` matches `new_status_name` by `TRIM(status_name)` |
+
+For **Use default pipeline** the targets are the statuses of the company's default job posting template (`getDefaultJobPostingTemplateAPI` in `store/slices/jobPostingTemplates/api`), not Templates → Statuses: that is what the back end copies. Without a default template, or on the template itself, the back end keeps the pipeline, so the targets are the job's own statuses.
+
 ### `urlBuilders.ts`
 Scoped links (the `/c/…` or `/cg/…/c/…` prefix comes from `buildPath`):
 
