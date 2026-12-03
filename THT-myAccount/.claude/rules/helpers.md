@@ -421,6 +421,12 @@ isElementDisplayed(element) // false for null, or when the element or an ancesto
 pauseMediaWithin(root)      // pauses every audio and video inside root; null does nothing (a panel that is left)
 ```
 
+### `object.ts`
+```typescript
+deepCopyObject(value) // a deep copy through JSON: functions and undefined fields are dropped, dates become strings
+isRecord(value)       // type guard to Record<string, unknown>: a non-null object that is not an array; read unknown JSON with it instead of a local copy
+```
+
 ### `ClientApi.ts`
 Axios instance with auth headers, interceptors, and build-version tracking.
 **Always import this, never import `axios` directly:**
@@ -841,9 +847,9 @@ Preview as candidate from the builder (interview mode): the builder opens the ap
 | `isPreviewReady(event, peer)` | A `ready` message for `peer.session` from `peer.tab` and `peer.origin` (`PreviewPeer`) |
 | `toPreviewMessage(session, reply)` | `PreviewReply` (`{ body }` or `{ message }`) → the `body` or `error` message |
 | `startPreviewHandshake(peer, timeoutMs = PREVIEW_HANDSHAKE_TIMEOUT_MS)` | Listens for the tab's `ready` and returns `{ reply, stop }`: the first `reply(result)` is posted once both the ready message and the result are there, in either order; later replies are ignored. It stops itself after posting or after `timeoutMs` (60 s); `stop()` before a new preview |
-| `isRecord(value)` | A non-null object that is not an array (the guard both preview helpers use) |
 | `getHiddenPreviewQuestionIds(body)` | Ids of the body's questions with a numeric `prep_seconds`: the backend hides their content until `…/preview/questions/start` |
 | `revealPreviewQuestions(body, entries)` | Copies `text`, `options`, `attachments` and `question_media` of each revealed question (`RevealedPreviewEntry` `[questionId, question]`, from `PreviewQuestionStart.question`) into the body; a field the reveal leaves out, or an entry without a question, keeps the question as it was |
+| `hasMissingPreviewVideo(definition, body)` | The definition sent refers to a video (intro, outro or question `…_video_asset_id`) that the returned body has no URL for (still processing). Questions are matched by `question_id`, or `-(index + 1)` by `position` for an unsaved one, as the backend numbers them; a question the body does not carry is ignored. `useInterviewPreview` then warns with `PREVIEW_VIDEO_PROCESSING_MESSAGE` |
 
 ---
 
