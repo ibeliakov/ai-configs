@@ -458,7 +458,7 @@ Error handling and access data for API calls:
 | `getErrorData(error)` | The error envelope's `data` (`message`, `full_message`, `code`, plus `attempts_left`, `retry_after_seconds`, `retry_after_minutes` on login 2FA errors) — for backend codes such as SMS refusal tokens |
 | `isRequestError(error)` | `true` for an axios error — tells a request failure (already toasted by `handleError`) from a local validation `Error` |
 | `parseBlobError(error)` | For `responseType: 'blob'` requests: turns a JSON error body back into an object before `getErrorMessage` |
-| `handleError(error)` | Error toast with `getErrorMessage`; no toast for 401/419, a guest losing its session or the rest of a denied-scope burst |
+| `handleError(error, fallback?)`, `showError(error, fallback?)` | Error toast with `getErrorMessage(error, fallback)`: `fallback` replaces *Some error occurred* when the request failed without a response (aborted, offline) or the response carries no message; a back-end message still wins. No toast for 401/419, a guest losing its session or the rest of a denied-scope burst, with or without `fallback`. `handleError` only calls `showError` |
 
 All helpers take `error: unknown`. Types live in `interfaces/common.ts`: `ApiResponse<T>`, `PageData<T>`, `ResponseSearch<T>` (= `ApiResponse<PageData<T>>`), `ApiErrorData`, `ApiErrorBody`, `QueryError`.
 
@@ -622,6 +622,7 @@ Reading a failed recorded-interview request. Branch on the parsed code, never on
 | `RECORDED_INTERVIEW_ERROR_CODES`, `RecordedInterviewErrorCode` | The codes the API sends. `VERSION_CONFLICT` → refetch and tell the user the item changed; `REDESIGN_OFF` → message and back to today's flow; `INVALID_INPUT` / `SETTINGS_CONFLICT` → `fieldErrors` shown at the field |
 | `getRecordedInterviewCodeMessage(code)` | Our copy of a code from `RECORDED_INTERVIEW_ERROR_MESSAGES` (assets and uploads, not found, storage, reused request id, assignment codes); `null` for a code without copy |
 | `getRecordedInterviewErrorMessage(error)` | The code's copy, else the server message, else `''` |
+| `INTERVIEW_SAVE_FAILED_MESSAGE`, `TEMPLATE_SAVE_FAILED_MESSAGE` | The PRD texts of a failed save, *The interview could not be saved. Review the settings and try again.* / *The template could not be saved. Review the settings and try again.*: the `fallback` of `handleError` / `showError` in `validateRecordedInterviewDefinition` and `saveRecordedInterviewDefinition`, in `saveRecordedInterviewTemplate`, in the builder's inline save path (`views/RecordedInterviewBuilder/hooks/useBuilderDraft.ts`, whose `VALIDATION_FAILED_MESSAGE` / `TEMPLATE_VALIDATION_FAILED_MESSAGE` are these constants) and in *Save as new template*. Import them, never repeat the text |
 | `fieldErrorsByPath(fieldErrors)` | `fieldErrors` → `{ [field]: message }`, the first message of each path kept |
 | `joinUniqueErrorMessages(errors)` | The non-empty messages of a `{ key: message }` map without duplicates, joined with a space: one line for the field errors that have no field on the screen (the builder's `otherErrors` from `splitDraftFieldErrors`) |
 
