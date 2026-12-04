@@ -389,8 +389,13 @@ Shared pieces of the STOMP sockets (`sockjs-client` + `stompjs`). Since sc-48303
 |--------|---------|
 | `getSocketConnectHeaders()` | `{ Authorization: 'Bearer <session_key>' }` from `tokenManager`, read on every call so a refreshed key is used; `{}` without a session key. Pass it to every `stompClient.connect(getSocketConnectHeaders(), onConnect, onError)`, never `{}` |
 | `getSocketSessionId(socket)` | SockJS session id from the transport url; goes into the message body as `session_id` |
+| `getStompErrorCode(error)` | Code of a refused `CONNECT`: the `message` header of a STOMP `ERROR` frame (`token_expired`, `unauthorized`) or the `code` of a `SocketError`; `null` for a lost connection or any other value. Compare with `STOMP_TOKEN_EXPIRED` / `STOMP_UNAUTHORIZED` |
+| `toSocketError(error)` | Turns what the `stompjs` error callback gives (an `ERROR` frame, or the text `Whoops! Lost connection…`) into an `Error`: `SocketError('STOMP <code>', code)` for a frame, `SocketError(text)` for a text; an `Error` is returned as it is. Reject socket promises with it, never with the raw frame: a raw frame reaches Sentry as an unhandled rejection without a stack |
+| `SocketError` | `Error` with `code: string \| null` |
 
-A long-lived socket calls `await tokenManager.ensureFreshSessionKey()` before it reconnects: it refreshes the key when `session_key_expires_at` is within five minutes (a tab that slept past the proactive refresh) and returns the stored key otherwise or when the refresh fails. A socket does not connect at all without a session key (candidate-list guests, signed out).
+`stompClient.connect(headers, …)` reads the headers when it is called, but `stompjs` sends them only after the WebSocket opens: a key refreshed in between is not used. So the long-lived socket (`managerForApplicationSocket`) calls `await tokenManager.ensureFreshSessionKey()` before every `CONNECT`, the first one included: it refreshes the key when `session_key_expires_at` is within five minutes (a page opened after a break, a tab that slept past the proactive refresh) and returns the stored key otherwise or when the refresh fails. When the scheduler still refuses the `CONNECT` as `token_expired`, the socket refreshes the key once (only if nobody has replaced it meanwhile) and connects one more time; `unauthorized` is not retried until the key changes. A socket does not connect at all without a session key (candidate-list guests, signed out).
+
+`stompjs` calls the error callback twice for a refused `CONNECT` (the `ERROR` frame, then the lost-connection text when the server closes the socket), and again whenever an open connection drops. A callback must settle only the promise of its own attempt and must not reset shared connection state. Every `connectSocket(...)` call needs a `.catch`.
 
 ### `forActions.ts`
 Error handling and access data for API calls:
