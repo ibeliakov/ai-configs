@@ -308,6 +308,39 @@ Host names of the career site. Everything emitted outwards (canonical link, site
 
 `getJobDetailsRedirectUrl({ host, isProd, jobId, jobUrl, query })` — where a job page opened on a wrong subdomain should go, or `null` (sc-47791). The target host comes from the job's `job_url`; the path and the original query string are kept. `null` when the target is the requested host, when on production the target is not a direct subdomain of `discovered.ai`, when the job's company has no subdomain (`job_url` points at `applicant` or has an empty subdomain part), or when `job_url` is missing. Non-production: the same host with `?subdomain=` replaced, and only when the host name has the `applicant` part (`tht-applicant-stage.herokuapp.com`), so `localhost` never redirects.
 
+### `helpers/ipAccess/`
+
+Deny list for the API routes that pass requests through to the API (sc-49276). Server only: it uses `node:net`, so never import it from a component or from code that runs in the Edge runtime.
+
+`rejectDeniedIp(req, res)` from `ipAccess/ipDeny` — the first statement of every `pages/api/*` handler that proxies to the API (`[...all].ts`, `ws.ts`). When the caller is in `IP_DENY_CIDRS` it answers 403 with no body, logs `Access denied for IP <ip>: <METHOD> <path without query>` and returns `true`; the handler then returns without proxying. With the variable unset, empty or without a valid entry it always returns `false`.
+
+```ts
+import { rejectDeniedIp } from '@src/helpers/ipAccess/ipDeny';
+
+if (rejectDeniedIp(req, res)) {
+  return;
+}
+```
+
+| Variable | Meaning |
+|----------|---------|
+| `IP_DENY_CIDRS` | IPs and CIDRs, IPv4 and IPv6, comma-separated. Unusable entries are skipped and logged once per value as `Ignored invalid IP_DENY_CIDRS entries: …` |
+| `SUCURI_HOSTS` | Hosts of this app that are behind Sucuri (production: `*.discovered.ai`). An exact host or `*.domain` for any subdomain |
+| `CLOUDFLARE_HOSTS` | Hosts of this app that are behind Cloudflare, same format |
+
+| Export | Purpose |
+|--------|---------|
+| `getClientAddresses(req)` (`ipAccess/clientAddress`) | The addresses that can be trusted for a request: the peer, plus the visitor when a trusted upstream wrote it. Use it for any new check by client address |
+| `normalizeIp(value)` | A valid address or `null`; `::ffff:a.b.c.d` becomes `a.b.c.d` |
+| `splitList(value)`, `isListedHost(host, hosts)` | Comma-separated variables and the host match used by the two `*_HOSTS` variables |
+| `isCloudflareIp(ip)`, `isSucuriIp(ip)` | Range checks for the peer (`ipAccess/cloudflareIps`, `ipAccess/sucuriIps`) |
+
+Rules:
+- The peer is the last `X-Forwarded-For` entry, the one the Heroku router adds; without the header it is the socket address. Earlier entries, `CF-Connecting-IP` and `X-Sucuri-ClientIP` are written by the client unless the peer is a Cloudflare or Sucuri node **and** the request host is listed for that provider. Never read them directly; call `getClientAddresses`.
+- A new API route that proxies to the API starts with `rejectDeniedIp`.
+- Do not move the check into a root `middleware.ts`: Next then buffers the body of every non-GET request, and `net.BlockList` does not exist in the Edge runtime.
+- The Cloudflare ranges are the same list as in the other front-end servers (MyAccount, THT-proxy, html-reports, the PDF generator); change them together.
+
 ### `helpers/debugLogger.ts`
 
 `isDebugEnabled()` — true in development or when `localStorage.debug_logs` is `'true'`. Gate debug-only logging with it instead of leaving `console.log` in code.
