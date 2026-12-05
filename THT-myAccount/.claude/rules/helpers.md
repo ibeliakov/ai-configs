@@ -13,6 +13,7 @@ String and HTML processing. Most-used functions:
 | Function | Purpose |
 |----------|---------|
 | `getShortText(text, maxLen)` | Truncate with ellipsis |
+| `toPdfFileName(name)` | File name for a saved PDF: trimmed, `.pdf` added unless it already ends with it, `Document.pdf` for an empty name. `templates/GeneratePDF` applies it to every download, because a browser adds the extension itself only to a name without a dot (sc-49277) |
 | `removeHtmlTags(html)` | Strip HTML to plain text |
 | `encodeTextFromQuillInput(html)` | Quill rich text → plain text |
 | `addStylesToEmailMessage(html)` | Add inline CSS to email images/paragraphs |
