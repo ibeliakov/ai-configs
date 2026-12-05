@@ -334,12 +334,38 @@ if (rejectDeniedIp(req, res)) {
 | `normalizeIp(value)` | A valid address or `null`; `::ffff:a.b.c.d` becomes `a.b.c.d` |
 | `splitList(value)`, `isListedHost(host, hosts)` | Comma-separated variables and the host match used by the two `*_HOSTS` variables |
 | `isCloudflareIp(ip)`, `isSucuriIp(ip)` | Range checks for the peer (`ipAccess/cloudflareIps`, `ipAccess/sucuriIps`) |
+| `getRelayAddress(req)` (`ipAccess/clientAddress`) | One address for `x-tht-client-ip`: the Sucuri visitor (the `X-Forwarded-For` entry before the Sucuri node), else `CF-Connecting-IP`, else the peer; `null` without a valid address. Never `X-Sucuri-ClientIP` |
+| `RELAY_SECRET_HEADER`, `RELAY_CLIENT_IP_HEADER`, `ORIGIN_SECRET_HEADER` (`ipAccess/relayHeaders`) | `x-tht-relay-secret`, `x-tht-client-ip`, `x-tht-origin-secret`: the only place these names are defined |
+| `removeRelayHeaders(headers)` | Deletes every copy of the three headers, whatever the letter case. API routes call it on `req.headers` after `rejectDeniedIp`, also when the feature is off |
+| `getRelayHeaders(req)` | The headers to add for a request to the API: `{}` when `API_RELAY_SECRET` is unset, blank or unusable (not visible ASCII, or with a comma; warned once per value, never printed); otherwise the secret plus `x-tht-client-ip` when there is an address |
+| `getRelayConfig(req)`, type `RelayConfig` | `{ headers, sensitiveHeaders }` for server-side `ClientApi` calls; `sensitiveHeaders` makes axios drop both headers on a redirect to another origin |
+| `getPageHeaders(req)` | The request headers as the JSON string for the `page-headers` header, without the three service headers. Use it instead of `JSON.stringify(context.req.headers)` |
 
 Rules:
 - The peer is the last `X-Forwarded-For` entry, the one the Heroku router adds; without the header it is the socket address. Earlier entries, `CF-Connecting-IP` and `X-Sucuri-ClientIP` are written by the client unless the peer is a Cloudflare or Sucuri node **and** the request host is listed for that provider. Never read them directly; call `getClientAddresses`.
 - A new API route that proxies to the API starts with `rejectDeniedIp`.
 - Do not move the check into a root `middleware.ts`: Next then buffers the body of every non-GET request, and `net.BlockList` does not exist in the Edge runtime.
 - The Cloudflare ranges are the same list as in the other front-end servers (MyAccount, THT-proxy, html-reports, the PDF generator); change them together.
+
+Relay headers (sc-49276, part 2): the server proves itself to the API with `API_RELAY_SECRET` and sends the verified visitor address, so that the API can deny and rate-limit by visitor instead of by our dyno.
+
+```ts
+export const getServerSideProps = wrapper.getServerSideProps(
+  (store) => async (context) => {
+    const relay = getRelayConfig(context.req);
+
+    await store.dispatch(getCompanyCareerSettings(subdomain, pageHeaders, {}, relay));
+  }
+);
+```
+
+- Every `getServerSideProps` call to the API passes the relay: create `const relay = getRelayConfig(context.req)` inside `getServerSideProps` and pass it as the last argument of each action creator or API function it calls.
+- A new function that can be called during server-side rendering takes `relay?: RelayConfig` as its last parameter and spreads it into the `ClientApi` config (`{ params, ...relay }`); when the call has its own headers, add `...relay?.headers` last inside `headers`.
+- Never keep the relay or the address on a module or on `ClientApi`: it is one instance for concurrent renders.
+- Browser calls never pass a relay. `relayHeaders.ts` and `clientAddress.ts` import `node:net`: import their values only from `pages/api/*`, from `getServerSideProps`, or from `page_helpers/` used only there. Client modules may use `import type { RelayConfig }` only.
+- `initAuthTokenOnPageLoad` adds the relay to the auth-token call itself; the 401 refresh in `ClientApi` reuses the relay of the request that failed.
+- A new API route that proxies to the API calls `removeRelayHeaders(req.headers)` and passes `headers: getRelayHeaders(req)` to the proxy. Do not use a `proxyReq` hook for this: http-proxy skips it for requests with an `Expect` header.
+- `API_RELAY_SECRET` is a server variable. Never give it a `NEXT_PUBLIC_` name and never log it; log axios errors through `toLoggableError`.
 
 ### `helpers/debugLogger.ts`
 
