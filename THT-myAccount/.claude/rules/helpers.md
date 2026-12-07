@@ -490,22 +490,22 @@ Client-side PDF of a report page (the back end has no export endpoint), Letter p
 
 | Export | Purpose |
 |--------|---------|
-| `exportReportPdf({ element, fileName, margin? })` | One-canvas path (`html-to-pdf-js`) for the CSS dashboards: rasterizes the whole element once and slices the bitmap into pages, pushing headings, `tr` and `[data-report-avoid-break]` past a page edge. Fine for a few pages; a long document runs into the browser's canvas height limit |
-| `exportPagedReportPdf({ element, fileName, margin? })` | Paged path for long reports (`ReportPdfButton paged`, the group report): moves every block that would cross a page edge to the next page (`paginateBlocks`), then rasterizes four pages per `html2canvas` pass and adds one JPEG per page to a `jspdf` document. Margins and layout are restored even when the export fails |
-| `paginateBlocks(element, pageHeightPx)` / `getPagePush(top, height, pageHeight)` | The pagination step and its arithmetic (`margin-top` added to a crossing block, a restore function returned; 0 for a block that fits or is taller than a page). Exported for tests |
+| `exportReportPdf({ element, fileName, margin? })` | One-canvas path (`html-to-pdf-js`) for the CSS dashboards: rasterizes the whole element once and slices the bitmap into pages, pushing headings, `tr` and `[data-report-avoid-break]` past a page edge. Saves `<fileName>.pdf`. Fine for a few pages; a long document runs into the browser's canvas height limit |
+| `prepareReportPrint({ element, margin? })` | Print path for long reports (`ReportPdfButton print`, the group report, sc-49323): lays the live element out for the page and resolves with a function that restores the screen layout. For a `null` element the function does nothing. The caller prints a copy of the element with the browser's print engine (`react-to-print`) and calls the restore function when the print dialog closes or printing fails |
+| `getReportPrintPageStyle(margin?)` | CSS for the print frame of that path: `@page` Letter portrait with the margin, a white page, backgrounds printed without the user's "Background graphics" option (`print-color-adjust: exact`), no shadows (the macOS PDF engine draws a blurred shadow as a grey frame), and the two page-break attributes below |
 | `AVOID_BREAK_ATTRIBUTE`, `KEEP_WITH_NEXT_ATTRIBUTE`, `PRINTING_ATTRIBUTE` | Names of the attributes below |
 
-Both take `fileName` without `.pdf`, do nothing for a `null` element and take `margin` in inches (default 0.6; the group report passes `PDF_MARGIN_IN`). While exporting, the element is laid out at the printable width so charts redraw at page size. These attributes drive the export; all of them work in both paths except `data-report-keep-with-next`:
+`margin` is in inches (default 0.6; the group report passes `PDF_MARGIN_IN`); `exportReportPdf` takes `fileName` without `.pdf` and does nothing for a `null` element. In both paths the element is first laid out at the printable width so charts redraw at page size. These attributes drive the export; all of them work in both paths except `data-report-keep-with-next`:
 
 | Attribute | Put on | During the export |
 |-----------|--------|-------------------|
 | `data-report-no-print` | Toolbars, filters, toggles, buttons, info tips | Hidden |
 | `data-report-print-only` | Content for the PDF only (the CSS print meta line), hidden on screen by its own inline `display: none` | Shown with `display: block`, then restored; the attribute alone does not hide anything |
 | `data-report-printing` | Set by the exporter on the exported element | Lets styles change the print layout: `:global([data-report-printing]) …` in the module |
-| `data-report-avoid-break` | A block | Not cut by a page edge when it fits on one page |
-| `data-report-keep-with-next` | An element that also carries `data-report-avoid-break` and must stay with the next block (a section heading) | Paged path only (`exportPagedReportPdf`): moves together with the next block while both fit on one page. Ignored on an element without `data-report-avoid-break`, and by `exportReportPdf` |
+| `data-report-avoid-break` | A block | Not cut by a page edge when it fits on one page (`break-inside: avoid` in the print path) |
+| `data-report-keep-with-next` | An element that must stay with the next block (a section heading) | Print path only: `break-after: avoid`. Ignored by `exportReportPdf` |
 
-A block in the paged path is an element with `data-report-avoid-break` that is not inside another such element and has a layout box (hidden ones are skipped). A block is as wide as the report: cards that sit side by side belong to one block. Content outside a block can be cut, and so can a block taller than a page. Anything more the PDF needs (every group, every list expanded, filters ignored) is the page's own print mode: switch it on in the button's `onBeforeExport` with `flushSync`, so it is rendered before the layout is measured, and off in `onAfterExport` (see `views/SpaviaReport/SpaviaReport.tsx`).
+The print path gives a vector PDF (text can be selected and searched) through the browser's print dialog: the user picks **Save as PDF**, and the suggested name is the `fileName` of `ReportPdfButton`. Do not rasterize a long report: the paged `html2canvas` export this replaced took 11 minutes and produced a 96 MB file for a group of 1005 locations. Content outside an avoid-break block can be cut by a page edge, and so can a block taller than a page. Anything more the PDF needs (every group, every list expanded, filters ignored) is the page's own print mode: switch it on in the button's `onBeforeExport` with `flushSync`, so it is rendered before the layout is measured, and off in `onAfterExport` (see `views/SpaviaReport/SpaviaReport.tsx`).
 
 ### `reportError.ts`
 Statuses of the reporting endpoints that get their own screen (`views/Reporting/components/ReportStateScreen`, with `onRetry`) instead of an error toast:
