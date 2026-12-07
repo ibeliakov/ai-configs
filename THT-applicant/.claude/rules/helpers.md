@@ -390,6 +390,19 @@ if (rejectUnlistedApiPath(req, res)) {
 - A call made only from `getServerSideProps` goes straight to the API (`NEXT_PUBLIC_API`) and stays off the list; add it to `CALLED_ONLY_IN_GET_SERVER_SIDE_PROPS` in `apiPathSync.test.ts`.
 - Keep a path in a constant or a literal starting with `/api/`; a path built from variables in its first segments cannot be checked by the sync test.
 
+API address check (sc-49283): `NEXT_PUBLIC_API` must be `https:`; `http:` is accepted only for `localhost`, `127.0.0.1`, `[::1]`. Anything else (another host, another protocol even on loopback, not a URL, missing) is refused.
+
+| Export | Purpose |
+|--------|---------|
+| `isSecureApiTarget(value)` (`ipAccess/apiTarget`) | `true` for an accepted address. `relayHeaders.ts` calls it before sending the relay secret; use it for any new check of an upstream address |
+| `findApiTargetErrors(env, { required, optional })` | The list of problems: a required name that is missing or `''` is reported, an optional one is skipped. Messages show only `protocol//host` of a value, never its path, query or credentials |
+| `exitOnApiTargetErrors(env, spec)` | Logs `Refusing to start: …` per problem and calls `process.exit(1)`. Used only by `instrumentation.ts` |
+
+- `next build` refuses a bad value with `Refusing to build: …` and exit 1: `next.config.js` calls `exitOnApiTargetBuildErrors(phase, …)` from the root `next.apiTarget.js` in `PHASE_PRODUCTION_BUILD` only. `next lint` loads the config in the same phase, so it needs a valid `NEXT_PUBLIC_API` too.
+- `next.apiTarget.js` is the CommonJS copy of the rule, because `next.config.js` cannot import TypeScript on Next 13.5. `src/next.apiTarget.test.ts` fails when the two copies differ: change both together.
+- Pass the literal `{ NEXT_PUBLIC_API: process.env.NEXT_PUBLIC_API }`, never `process.env`: only the literal is replaced by the inlined build value.
+- On Next 13.5 `register()` runs on the first request in production, not at boot; the build check is what keeps a bad value out of a release.
+
 ### `helpers/debugLogger.ts`
 
 `isDebugEnabled()` — true in development or when `localStorage.debug_logs` is `'true'`. Gate debug-only logging with it instead of leaving `console.log` in code.
