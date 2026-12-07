@@ -179,27 +179,71 @@ Before writing custom logic — check if Ant Design already covers it:
 
 ### Collapsible settings row — `templates/CollapsibleSettingsRow`
 
-A settings section with a title, a one-line summary and a body that folds: the interview settings of the recorded interview builder (style and formats, intro and outro, deadline, review) are a stack of these rows.
+A settings section with a title, a one-line summary and a body that folds: the interview settings of the recorded interview builder (how candidates answer, intro and outro, deadline, review before submitting) are a stack of these rows.
 
 ```typescript
 import CollapsibleSettingsRow from 'templates/CollapsibleSettingsRow';
 
+const summary = summarizeDeadline(draft);
+
 <CollapsibleSettingsRow
-  invalid={!!error}
-  summary={formatDeadlineDays(draft.deadline_days)}
+  invalid={summary.invalid || !!error}
+  summary={summary.text}
+  summaryId={summaryId}
   title="Deadline"
 >
   <Form.Item help={error} validateStatus={error ? 'error' : undefined}>
     …
   </Form.Item>
 </CollapsibleSettingsRow>
+
+<CollapsibleSettingsRow
+  extra={<Switch aria-label="Review before submitting" checked={value} onChange={onChange} />}
+  summary={help}
+  title="Review before submitting"
+/>
 ```
 
-- Props: `title`, `summary` (strings), `invalid?`, `className?` (on the outer element), `children`.
-- Starts open. The header is one `button` with `aria-expanded` and `aria-controls`; a folded body gets the `hidden` attribute, so its fields stay mounted and keep their values.
-- `invalid` paints the title and summary red. The header opens or closes the row at any time, whether `invalid` is set or not. A change of `invalid` from `false` to `true` opens a folded row automatically; a new error message while `invalid` stays `true` does not.
-- The summary is one line cut with an ellipsis, the full text in its `title` attribute. Summary helpers of the builder rows: `summarizeStyleAndFormats`, `summarizeIntroOutro`, `formatDeadlineDays` (`helpers/recordedInterviews/`).
-- Rows divide themselves with a bottom border, none after the last one.
+- Props: `title`, `summary` (strings), `summaryId?` (the `id` of the summary element, for an `aria-describedby` that points at an error summary), `invalid?`, `defaultOpen?` (`true`), `extra?`, `className?` (on the outer element), `children?`.
+- The header is one `button` with `aria-expanded` and `aria-controls`: title, summary, the text `Edit` (folded) or `Close` (open) and a chevron. A folded body gets the `hidden` attribute, so its fields stay mounted and keep their values.
+- `invalid` paints the summary red. The header opens or closes the row at any time, whether `invalid` is set or not. A change of `invalid` from `false` to `true` opens a folded row automatically; a new error message while `invalid` stays `true` does not.
+- Without content (no children, or only `null`, `false` or `''`) the row is plain: no button and no body, the title with the summary under it on the left and `extra` (a `Switch`) on the right. `extra` is shown only in a plain row.
+- The summary is one line cut with an ellipsis, the full text in its `title` attribute (a plain row's summary wraps). Summary helpers of the builder rows (`helpers/recordedInterviews/interviewSettings.ts`): `summarizeStyleAndFormats(draft)` and `summarizeDeadline(draft)` return `{ text, invalid }`, `summarizeIntroOutro(draft)` a string.
+- Every row has a top border, the first one included.
+
+### Status chip — `templates/StatusPill`
+
+A coloured status badge used across the app (reporting, scheduling links, users, template tiles, the one-way interview card).
+
+- Props: `status` (the raw status; its colour comes from `getStatusVariant(status)`), `label?` (the text, else the status with a capital first letter), `variant?` (`success`, `warning`, `danger`, `info`, `accent`, `neutral`: forces the colour), `dot?`.
+- `dot` puts a 6px dot in the text colour before the label: the status chip of the one-way interview card on the candidate's Interview tab.
+
+### One-way interview icon — `OneWayInterviewIcon` (`templates/CustomIcons`)
+
+The one-way interview pictogram (`import { OneWayInterviewIcon } from 'templates/CustomIcons'`): an antd `Icon` with an SVG drawn in `currentColor` at `1em`, so colour and size come from the parent's `color` and `font-size`. Props: `Partial<CustomIconProps>` (`className`, `style`, `onClick` …). Used by *One-way interviews* in the Templates menu, the template tiles and the rows of the one-way interview picker; use it wherever a one-way interview is marked.
+
+### Kingsley chat — `views/KingsleyChat`
+
+The Kingsley chat (messages and input) placed inside a page: `functionType`, `placement_id`, `buildRequestExtras` (fields added to every message, e.g. `current_stage`), `onInitChat`, `disabled`, `disabledTooltip`.
+
+- `hideHeader` drops the Kingsley header and adds 16px at the top: for a host that shows its own header (the builder's Kingsley side panel).
+- `emptyText` (any node) is shown with the Kingsley logo while the chat has no messages; without it an empty chat shows nothing.
+- `disabled` locks the input (tooltip `disabledTooltip`), hides the Kingsley tools and blocks every send, the send icon included: the builder passes its lock.
+
+### One-way interview picker — `views/RecordedInterviewPicker`
+
+The pop-up that picks one of the job's one-way interviews (Processing status setup, the to-do list link creator), 900px wide: `open`, `companyJobpostingId`, `title`, `submitText`, `currentDefinitionId`, `currentLabel`, `initialSelectedId`, `submitting`, `onSubmit(definitionId)`, `onCreateNew(selectedId)`, `onCancel`.
+
+- `eyebrow` is a small line above the title (`One-way interview`), `lead` a line of explanation under it.
+- With `onBack`, the left footer button reads **Back** and calls it instead of `onCancel` (the to-do creator returns to its first step); the close icon still calls `onCancel`.
+
+### Automation card — `templates/AutomationView`
+
+The card of a configured status automation in Processing: icon and `name` in the header, **Edit** (`editText`, shown with `onEdit`) and a delete icon with a confirmation (`showDelete`, `deleteWarning` under the question), the details as `children`.
+
+- `extraActions` (a node) goes between **Edit** and the delete icon: *Change interview* on the one-way interview card.
+- `deleteLabel` is the `aria-label` and `title` of the delete icon button (*Remove automation* on the one-way interview card).
+- `className` goes on the antd `Card` next to its own class.
 
 ## Exports
 

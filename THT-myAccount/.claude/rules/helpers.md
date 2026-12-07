@@ -33,6 +33,7 @@ String and HTML processing. Most-used functions:
 | `cleanInvisibleChars(value)` | Single-line text pasted from Word, a web page or an email → the same text without invisible characters: NBSP and every other space-like character (tab, line breaks, `\p{Zs}`) become a plain space, then control and format characters (`\p{Cc}`, `\p{Cf}`: zero-width space, BOM, soft hyphen, bidi marks) and the combining grapheme joiner U+034F are removed — except U+200D between two emoji, so a joined emoji (👩‍💻) stays one — and only then `&nbsp;` / `&#160;` / `&#xA0;` become a plain space, so an entity split by a hidden character is caught and a second pass changes nothing. Does not trim or collapse spaces, so it is safe as an AntD `Form.Item normalize` while the user types. `null` / `undefined` → `''` |
 | `normalizeSingleLineText(value)` | `cleanInvisibleChars` plus runs of spaces collapsed to one and a trim — the value to send and to load into a form. Used for the job post title (sc-24499) in every form that sends `jobpost_title`: put `normalize={cleanInvisibleChars}` on the field and send `normalizeSingleLineText(value)` |
 | `convertTextToNote(text, users)` | `AddNote` field text → the note that is sent: trimmed, `@full name email` mentions and `(::start old::)` mentions of former users turned into `<span data-id="ID">Name</span>`; the inverse of `convertNoteToText`. Measure note length on its result |
+| `convertToPlainText(html, { keepBlankLines }?)` | Editor HTML → plain text: paragraphs and `<br>` become `\n`, tokens become shortcodes, `&nbsp;` a space, the ends trimmed. By default three or more newlines collapse to two (one blank line at most). With `keepBlankLines`, a `<br>` right before `</p>` / `</div>` and whitespace between block tags are dropped, so each empty paragraph is one blank line, and nothing collapses: the question text of the one-way interview builder (`editorHtmlToQuestionText`) |
 
 ### `text.ts`
 Clipboard:
@@ -650,8 +651,14 @@ The builder's editable copy of a definition, `BuilderDraft`. Questions and optio
 | `hasQuestionVideo(question)` | The question has a video asset id or a legacy video link |
 | `hasDraftQuestions(draft)` | Looks at the questions only. `true` when the draft has more than one question, or when its one question differs from a new starter question in its text (trimmed: whitespace only counts as empty), options, attachments, question video (asset id or legacy link), `question_id`, type, minimum length, prep time, tries limit or follow-ups. `false` for no question or a single untouched starter question. Interview-level edits (name, formats, settings, intro and outro, deadline) do not change the result. *Use a template* asks for the replace confirmation when it is `true` and replaces the draft at once otherwise |
 | `getDraftConflicts(draft, capabilities)` | Settings that cannot go together, as `{ questionKey, kind, message }`: prep time with a question video (`prep_with_video`), prep time with tries other than 1 (`prep_with_tries`), a format the company does not offer (`format_not_offered`, `questionKey: null`). Conflicts are flagged and block Continue, never fixed silently |
-| `getBuilderBlockedReason(draft, conflicts, fieldErrors)` | The first reason Continue is disabled (no format, no question, no name, a deadline below 1 day, a question without text or with missing or empty options, a conflict, a field error); `null` when the draft can be submitted |
-| `summarizeQuestion(question)` | The collapsed question line: `Open answer · Min 1 min · 1 try · 30 sec prep · 1 attachment`, `Multiple choice · 3 options` |
+| `getBuilderBlockedReason(draft, conflicts, fieldErrors, mode = 'interview')` | The first reason Continue is disabled, in this order: no format (`NO_FORMAT_REASON`), no question (*Add at least one question.*), no name (`NAME_REQUIRED_REASONS[mode]`), questions with a problem (*1 question needs attention.*, *3 questions need attention.*, counted by `countQuestionsNeedingAttention`), a deadline outside 1 to 365 days (`DEADLINE_RANGE_REASON`), a `format_not_offered` conflict (its message), any other field error (*Fix the highlighted fields.*); `null` when the draft can be submitted. `useBuilderDraft` passes the entry's `mode` (`RecordedInterviewBuilderMode`) |
+| `getQuestionProblem(question, conflicts, fieldErrors)` | The warning under a question's row in the builder list, the first that applies: *Write the question.* (no visible text; text stored as HTML is read through `convertToPlainText`), *Add at least two options.* (fewer than two filled options), *This question has an empty answer option.*, the `prep_with_video` conflict (*Prep time and a question video can't be used together. Remove one.*), the `prep_with_tries` conflict (*Questions with prep time allow one try. Set tries to 1.*), else the question's first field error (`getFieldErrorUnder` at `questions.<key>`); `null` when none |
+| `countQuestionsNeedingAttention(draft, conflicts, fieldErrors)` | How many questions of the draft have a `getQuestionProblem` |
+| `MAX_DEADLINE_DAYS`, `isDeadlineInvalid(days)` | 365 / `true` for a value that is not `null` and not a whole number from 1 to 365 (`null` is *No deadline*) |
+| `NO_FORMAT_REASON`, `NAME_REQUIRED_REASONS`, `DEADLINE_RANGE_REASON` | *Choose at least one way to answer.* / `{ interview: 'Enter the interview name.', template: 'Enter the template name.' }` / *Set the deadline between 1 and 365 days.*: shared by `getBuilderBlockedReason`, the builder header's name field and Save as template, import them rather than repeat the text |
+| `summarizeQuestionMeta(question)` | `QuestionMeta` `{ items, hasPrep, hasVideo }` of a question row in the builder list (the row joins `items` with ` · ` after a camera icon for `hasVideo` and a clock icon for `hasPrep`). An open answer: `At least 30 sec` (only with a minimum), `20 sec prep` (only with prep), the tries (`One try` with prep and one try, else `1 try`, `3 tries`, `Unlimited tries`), `Question video`, `2 attachments`. Multiple choice: `Multiple choice`, `3 options` (filled options only), then the video and attachments; `hasPrep` is `false` |
+| `formatTriesCount(tries)` | `1 try`, `3 tries`: the tries select of the question editor |
+| `summarizeQuestion(question)` | One line of a question's settings: `Open answer · Min 1 min · 1 try · 30 sec prep · 1 attachment`, `Multiple choice · 3 options`. The builder's question rows show `summarizeQuestionMeta` instead |
 | `getQuestionFieldKey(questionKey, field?)` / `getOptionFieldKey(questionKey, optionKey, field?)` | Field-error keys by client key: `questions.<key>.text`, `questions.<key>.options.<key>.text` |
 | `mapFieldErrorsToDraft(fieldErrors, draft)` | Server paths (`definition.questions[1].options[0].text`) → those keys |
 | `splitDraftFieldErrors(fieldErrors, draft)` | `{ fieldErrors, otherErrors }`: errors on a field the builder edits, and the rest. `followup_limit` counts as editable only while `followups` is available |
@@ -662,16 +669,16 @@ Question text in the builder and on read-only screens, and the answer type in th
 
 | Export | Purpose |
 |--------|---------|
-| `questionTextToEditorHtml(text)` / `editorHtmlToQuestionText(html)` | Plain text (or the HTML of older flows) → editor HTML / editor HTML → plain text with NBSP as a space, trailing spaces of each line and the ends trimmed |
-| `questionTextToPlain(text)` | HTML stored by older flows → plain text; plain text is returned as is |
-| `questionTextToDisplayHtml(text)` | A stored question text (plain, or the HTML of older flows; `null` → `''`) → display HTML for `dangerouslySetInnerHTML`: markup shown as text, line breaks as `<br>`, tokens as chips |
+| `questionTextToEditorHtml(text)` / `editorHtmlToQuestionText(html)` | Plain text (or the HTML of older flows) → editor HTML / editor HTML → plain text with NBSP as a space, trailing spaces of each line and the ends trimmed; each empty paragraph stays a blank line (`convertToPlainText` with `keepBlankLines`), so a reopened question keeps its spacing |
+| `questionTextToPlain(text)` | HTML stored by older flows → plain text; plain text is returned as is. Text counts as HTML only when it holds a complete structural tag (`<p>`, `<br>`, `<div>`, `<table>`, `<ul>`, `<ol>`, `<h1>`–`<h6>`, attributes allowed), so `a <b> c` or `x < y > z` stay plain |
+| `questionTextToDisplayHtml(text)` | A stored question text (plain, or the HTML of older flows; `null` → `''`) → display HTML for `dangerouslySetInnerHTML`: markup shown as text, line breaks as `<br>`, tokens as chips, a space after a chip that a letter or digit follows directly |
 | `escapeHtml(text)` | Escapes `&`, `<`, `>`, `"` and `$`: any other text that goes into display HTML |
 | `highlightDisplayHtml(html, search, wrap)` / `displayHtmlHasMatch(html, search)` | Wraps each match of `search` in the text of display HTML with `wrap(match)` (tags and character entities are never split; the search is escaped like the text; an empty search changes nothing) / whether there is such a match, so a filter and its highlight agree |
 | `normalizeQuestionText(text)` | The text after a round trip through the editor, as the builder saves it; imported questions go through it |
 | `questionTextToPreview(text)` | Tokens → `[Token name]` for a read-only line |
 | `QUESTION_TEXT_EXCLUDED_TOKENS` | Tokens a question cannot use: links, estimated length, signature, current year |
 | `getOpenQuestionSettings(question)` / `getOpenQuestionPatch(kept?)` / `getMultipleChoicePatch(keptOptions?)` | Switching the answer type: the open-answer settings to keep / the patch back to an open answer with them / the patch to multiple choice, filled up to `MULTIPLE_CHOICE_MIN_OPTIONS` (2) options, with the open-answer settings reset |
-| `getQuestionAttention(questionKey, conflicts, fieldErrors)` | The question's conflict message, else its first field error, else `null`: the marker on its row |
+| `summarizePlanQuestion(question)` | The settings line of a question in a sent interview's plan (`RecordedInterviewPlanQuestion`, the question plan of the candidate card's Interview tab), by the rules of `summarizeQuestionMeta`: `At least 15 sec · Unlimited tries`, `20 sec prep · One try · Question video · 1 attachment`, `Multiple choice · 3 options` |
 | `QUESTION_OPTION_MAX_LENGTH` | 500 characters per answer option |
 
 Never put raw question text into `dangerouslySetInnerHTML`: render it through `questionTextToDisplayHtml` (on one line, `questionTextToLineHtml` of `answerBrowser.ts`) and escape any other text with `escapeHtml`.
@@ -682,13 +689,17 @@ Labels and the summary lines of the builder (`templates/CollapsibleSettingsRow`,
 | Export | Purpose |
 |--------|---------|
 | `RECORDED_FORMAT_LABELS`, `formatRecordedFormats(formats)` | `Recorded video`, `Recorded voice`, joined with `, ` |
+| `RECORDED_FORMAT_SHORT_LABELS`, `formatRecordedFormatsShort(formats)` | `Video`, `Voice`, joined with `, `: the format tiles of the builder, the interview picker rows, the one-way automation block in Processing and the style row summary |
 | `QUESTION_TYPE_LABELS` | `Open answer`, `Multiple choice` |
 | `formatDeadlineDays(days)` | `14 days`, `1 day`; `No deadline` for `null` |
 | `formatDeadlineLabel(days)` | `14-day deadline`, `1-day deadline`; `No deadline` for `null`: the deadline of a template tile and of a *Use a template* row |
 | `describeIntroOutroVideo(hasIntro, hasOutro)` | `Intro and outro video`, `Intro video`, `Outro video`; `null` for neither, so a caller adds its own fallback (`summarizeTemplateContents` says `No intro or outro video`, the replace confirmation says `None`, a tile and a source row leave the label out) |
 | `RECORDED_FORMATS`, `toggleRecordedFormat(formats, format, checked)` | Formats in display order / the list after a checkbox change, always in that order (`interviewSettings.ts`) |
-| `summarizeStyleAndFormats(formats)` | `Recorded answers · Recorded video, Recorded voice` |
-| `summarizeIntroOutro(draft)` | `Intro text and video · Outro video`; `No intro or outro` |
+| `SettingsSummary` | `{ text, invalid }`: a settings row summary that can be an error; pass `invalid` to the row's `invalid` (`interviewSettings.ts`) |
+| `summarizeStyleAndFormats({ allowed_formats })` | `SettingsSummary`: `Recorded answers: Video, Voice`; no format → `Choose at least one way to answer`, `invalid: true` |
+| `summarizeIntroOutro(draft)` | `Intro: text and video · Outro: none`; each side `text and video`, `text`, `video` or `none` |
+| `summarizeDeadline({ deadline_days })` | `SettingsSummary`: `14 days after it's sent`, `No deadline`; a value `isDeadlineInvalid` rejects → `Set between 1 and 365 days`, `invalid: true`. The one-way automation block in Processing shows its `text` |
+| `summarizeReview({ review_before_submit })` | `On` / `Off` |
 | `getTemplateNameFromInterview(name)` | The interview name cut to `TEMPLATE_NAME_MAX_LENGTH` (200), the default template name (`templateSummary.ts`) |
 | `TEMPLATE_SOURCE_LEGACY_VIDEO_REASON` | Why Save as template is disabled after *Use a template* applied a template and the draft holds a legacy intro or outro link: `Submit the interview first, then save it as a template.` A media reason, when there is one, is shown instead (`templateSummary.ts`) |
 | `summarizeTemplateContents(draft)` | What a template saved from the draft keeps, one line each: questions with their settings, answer formats, intro and outro video, question videos, attachments, deadline, review before submitting |
@@ -731,6 +742,8 @@ Intro, outro and question videos (MP4, WebM) and question attachments (PDF, PNG,
 | `getRecordedInterviewAssetErrorMessage(error)` | A failed upload request: the code's copy, else the first field error, else the server message, else a generic text |
 | `describeContentTypes(types)` / `formatMegabytes(bytes)` / `isImageContentType(type)` | `PDF, PNG or JPEG` / `25 MB` / `image/*` |
 
+*Choose from uploaded* (intro, outro and question video, `views/RecordedInterviewBuilder/components/ChooseUploadedVideoModal`) lists the company's earlier uploads with `listRecordedInterviewAssets({ purpose, keyword, page })` from `store/slices/recordedInterviewDefinitions`: `GET /api/v2/myaccount/recorded-interviews/assets/list` with `definition_scope=company`, the purpose, `keyword` only when it is not empty, `page` (from 0) and 25 per page. It resolves with `PageData<RecordedInterviewAssetListItem>` (`asset_id`, `file_name`, `purpose`, `status`, `playback_url`), rejects with the axios error, and throws `RECORDED_INTERVIEW_ASSET_NO_SCOPE` without a company scope. The paging and search state is the modal's `hooks/useUploadedVideos.ts`.
+
 ### `importedQuestions.ts`
 Questions brought into the builder from interview guides and Kingsley:
 
@@ -738,6 +751,15 @@ Questions brought into the builder from interview guides and Kingsley:
 |--------|---------|
 | `toImportedGuides(prefix, sources)` | Guide sources → `{ key, name, description, questions }` for the picker: the name is `template_name`, else `interview_name`, else `Untitled guide`; a guide that is not a template is described by its job title; empty questions and guides are dropped |
 | `guideQuestionsToDrafts(questions)` / `kingsleyQuestionsToDrafts(data)` | Picked texts / Kingsley's `interview_questions` sorted by `question_order` → new open questions, text through `normalizeQuestionText`, empty ones dropped |
+| `mergeKingsleyQuestions(current, proposed, mode)` | Kingsley's proposal merged into the draft's questions, `KingsleyMergeResult` `{ questions, kept, added, removed }`; texts are compared after `normalizeQuestionText`. `replace`: the proposal in its order, where a proposed question with the text of a current one is that current question object (its settings, video and attachments kept; each current question matches once), and `removed` counts the current questions left out. `append`: the current questions, then the proposed ones whose text is not there yet (a repeat inside the proposal is dropped too); `removed` is 0. `KingsleyMergeMode`: `replace`, `append`. The proposal under the Kingsley panel (`views/RecordedInterviewBuilder/components/KingsleyPanel/components/KingsleyProposal`) builds its *Replace all questions* and *Add to the end* lists with it and marks a kept question by object identity |
+
+### `kingsleyContext.ts`
+The builder's Kingsley side panel (`views/RecordedInterviewBuilder/components/KingsleyPanel`, `KingsleyChat` with `functionType="create_interview_guide"`):
+
+| Export | Purpose |
+|--------|---------|
+| `buildKingsleyStage({ interview_name, questions })` | The `current_stage` sent with every message (`buildRequestExtras`): the JSON text `{"interview":{"interview_name":…,"questions":[{"question_order":1,"question_text":…}]}}`, each question as plain text (`questionTextToPlain`), trimmed |
+| `getKingsleyPlacementId({ mode, jobPostId, templateId })` / `UNSAVED_KINGSLEY_PLACEMENT_ID` | The chat's `placement_id` (`KingsleyPlacementSource`): `company_jobposting_id::<jobPostId>` in interview mode, `recorded_interview_template_id::<templateId>` in template mode; `company_jobposting_id::0` when there is no job or the template is not saved yet |
 
 ### `processingBuilder.ts`, `toDoCreatorState.ts`
 Round trips to the builder from screens that keep their own state, on top of `useOpenRecordedInterviewBuilder`:
@@ -753,6 +775,13 @@ Round trips to the builder from screens that keep their own state, on top of `us
 
 Components load and save through the slice hooks, not through thunks: `useRecordedInterviewDefinition(definitionId)`, `useRecordedInterviewDefinitionsList(companyJobpostingId, keyword?, enabled?)` (`items`, `total`, `loading`, `failed`, `reload`, `refresh`) and `useRecordedInterviewDefinitionActions()` (`validate`, `save`, `archive`, `readSource(definitionId)`, `preview(definition)`, `resetList()`) from `store/slices/recordedInterviewDefinitions`; `useRecordedInterviewTemplates({ keyword })` (paged list with `loadMore`, `reload`, `refresh`, `duplicate`, `remove`), `useRecordedInterviewTemplate(interviewTemplateId)` and `useRecordedInterviewTemplateActions()` (`save`, `read(interviewTemplateId)`, `refreshList()`) from `store/slices/recordedInterviewTemplates`; `useRecordedInterviewAssignments(companyJobpostingCandidateId)` from `store/slices/recordedInterviews`. `useRecordedInterviewTemplateActions().save(body)` creates a template, or updates one when `body` carries `interview_template_id` and `expected_version`; every call sends a new `request_id`. It resolves with the saved template and rejects with the axios error; a 400 or 409 shows no toast, so the caller reads it with `getRecordedInterviewError` and shows the field errors inline (Save as template, the builder in template mode). On the list hooks, `reload` reads page 0 of the hook's own query again (job and keyword for definitions, keyword for templates). `refresh` forces a fresh read of the list after a picked source turned out to be missing. `readSource` reads a definition in full without making it the open one; `read` reads a template detail through the thunk of `useRecordedInterviewTemplate`, so the slice stores it as the current template (a 404 marks it missing). Both resolve with the result and reject with the axios error (*Use a template*). `resetList()` drops the stored definitions list, so the next list hook that mounts reads it again. `refreshList()` does what the templates list `refresh` does. `preview(definition)` posts the definition (`toDefinitionPayload` with the legacy video URLs) to `POST /api/v2/myaccount/recorded-interviews/preview`, then reveals every prep question with `POST …/preview/questions/start`, all in parallel, and merges them in (`previewBody.ts`); it resolves with the candidate body (`InterviewPreviewBody`), or `undefined` without a company scope, and rejects with the axios error without a toast (read it with `getRecordedInterviewError`).
 
+### `automationTile.ts`
+The one-way interview tile among the automations of a status in Processing (`AllAutomation`, `RecommendedAutomation`):
+
+| Export | Purpose |
+|--------|---------|
+| `getAutomationTileText(automationCode, serverText, isRedesignEnabled)` / `ONE_WAY_INTERVIEW_TILE_TEXT` | *Let candidates answer your questions on their own time* for `one_way_interview` (`ONE_WAY_INTERVIEW_AUTOMATION_CODE`) while the redesign switch is on; the server's text for any other tile or with the switch off |
+
 The helpers below serve the candidate card's Interview tab (`views/CandidateProfile/components/Interview`).
 
 ### `assignmentStatus.ts`
@@ -761,8 +790,9 @@ An assignment's chip, summary line and order:
 | Export | Purpose |
 |--------|---------|
 | `getAssignmentDisplayStatus(assignment)` / `ASSIGNMENT_DISPLAY_STATUS_LABELS` | `unassigned`; `submitted` → `completed`; pending uploads → `uploading`; `is_past_due` → `past_due`; else the server status (`not_sent`, `sent`, `in_progress`) / their labels (`Not sent` … `Unassigned`) |
-| `formatAssignmentDate(value)` / `formatAssignmentDueDate(assignment)` | `MM/DD/YY` (`ASSIGNMENT_DATE_FORMAT`) / `due_date`, else `due_at`, in that format; `null` without a due date |
-| `formatAssignmentSummary(assignment)` | `Recorded video · 3 questions · Due 12/01/26` (`No due date`): the selected format, else the allowed ones. A not-sent assignment shows the question count only |
+| `formatAssignmentDate(value)` / `formatAssignmentDueDate(assignment)` | `MM/DD/YY` (`ASSIGNMENT_DATE_FORMAT`), read with `parseServerDate` (a date-only value is that day, a time without an offset is UTC, shown in the local zone) / `due_date`, else `due_at`, in that format; `null` without a due date |
+| `formatAssignmentDateTime(value)` / `ASSIGNMENT_DATE_TIME_FORMAT` | `11/21/26, 3:05 PM` (`MM/DD/YY, h:mm A`), read like `formatAssignmentDate`: the times of the card's steps (`AssignmentSteps`) |
+| `formatAssignmentSummary(assignment)` | By the server status: `3 questions` when not sent; `3 questions · Submitted 11/21/26` when submitted; else `3 questions · Sent 11/20/26 · Due 12/01/26`. A missing date is left out |
 | `sortAssignmentsForDisplay(assignments)` | Not sent first, then the newest `sent_at`, then the highest id; the input is not changed |
 | `getNewestSubmittedAssignmentId(assignments)` | The submitted assignment with the latest `submitted_at`, `null` when none: the card a link to the submitted interview opens |
 | `withoutWriteActions(assignment)` / `ASSIGNMENT_WRITE_ACTIONS` | The assignment without send, change due date, allow formats, comment, re-issue and unassign in `allowed_actions`: a read-only view (`templates/ReadOnlyScope`) |
@@ -772,14 +802,14 @@ The answer browser of a card: questions, answers and the submission picker.
 
 | Export | Purpose |
 |--------|---------|
-| `formatLegacyNote(limitations)` | The note on a legacy submission from its limitation codes: `Submitted before the interview update: one recording per question, no follow-ups, conversation, Kingsley summary, Opened or Started dates, or comments.` |
+| `formatLegacyNote()` | The fixed note on a legacy submission: `Recorded before this update: one recording per question, no follow-ups, and comments without times.` |
 | `getCandidateFirstName(firstName, fullName)` | The first name, else the first word of the full name, else `The candidate` |
 | `questionTextToLineHtml(text)` | `questionTextToDisplayHtml` on one line: line breaks become spaces |
 | `isAssignmentNotStarted(assignment)` | Not unassigned, no `started_at`, and no submission yet or still `not_sent` / `sent` |
 | `sortByPosition(items)` | A copy sorted by `position` |
 | `getAcceptedAnswer(answers, questionId)` | The question's accepted top-level answer (not a follow-up), `null` when none |
 | `isMultipleChoiceAnswer(question, answer)` | A multiple-choice question, or an answer with a selected option |
-| `describeAnswer(question, answer)` | `Not answered yet`, `Multiple choice`, the duration (`1:05`), else the format label, else `Answered` |
+| `describeAnswer(question, answer, commentCount = 0)` | `Not answered yet`, `Multiple choice`, the duration (`1:05`), else the format label, else `Answered`; an answer with comments adds ` · 2 comments` |
 | `getSubmissionChoices(assignment, submissions)` / `CURRENT_SUBMISSION_CHOICE` | The submission picker: `Current` first (its id, else `0`), then earlier submissions newest first as `Replaced 11/20/26` or `Unassigned 11/20/26`. An unassigned assignment has no `Current` |
 | `getReadErrors({ contentShown, answersShown, listFailed, detailFailed })` | The read-error lines. While nothing is shown: `The answers couldn't be loaded.` when either read failed (`listFailed` or `detailFailed`). With content shown: `Earlier submissions couldn't be loaded.` when `listFailed`, and `These answers couldn't be refreshed and may be out of date.` when `answersShown` and `detailFailed`. `[]` when none applies, so a first load shows no error |
 
@@ -818,6 +848,8 @@ The activity log of an assignment. `dateFormat` is the user's date format, `time
 | `isActivityFailure(entry)` / `ACTIVITY_FAILURE_EVENT_TYPES` | Upload failed, or no microphone when prep ended: shown as a failure |
 | `getActivityTechnicalDetails(entry)` | `ActivityTechnicalDetail[]`: one item `{ key, label, value }` per field of the entry's `details` that holds a non-blank string or number, in the order browser, device, microphone, error code (`ACTIVITY_TECHNICAL_DETAIL_LABELS`); `[]` when none. An entry that is not a failure and has no details does not expand |
 | `sortActivityNewestFirst(entries)` | By `occurred_at`, then `activity_id`, newest first; the input is not changed |
+
+The count next to *Activity* (`OneWayInterviewCard/components/ActivityLog`) shows by `selectRecordedInterviewActivityLoaded(state, assignmentId)` from `store/slices/recordedInterviews`: `true` once a read of the assignment's activity has succeeded, and a later read, pending or failed, does not reset it (`activityLoaded` of the assignment's data), so the count stays while the log refreshes and when the card opens again; `false` for an assignment not read yet.
 
 ### `interviewSubTabs.ts`
 The Interview tab's sub-tabs (one-way, scheduled, guides), reordered by drag and saved in `recordedInterviewPreferences`:
