@@ -239,7 +239,7 @@ The pop-up that picks one of the job's one-way interviews (Processing status set
 
 ### Automation card — `templates/AutomationView`
 
-The card of a configured status automation in Processing: icon and `name` in the header, **Edit** (`editText`, shown with `onEdit`) and a delete icon with a confirmation (`showDelete`, `deleteWarning` under the question), the details as `children`.
+The card of a configured status automation in Processing. Required: `automationId` and `companyJobpostingId` (numbers, needed even with `showDelete={false}`; the delete uses them to remove the automation of that job) and `name`. Icon and `name` in the header, **Edit** (`editText`, shown with `onEdit`) and a delete icon with a confirmation (`showDelete`, `deleteWarning` under the question), the details as `children`.
 
 - `extraActions` (a node) goes between **Edit** and the delete icon: *Change interview* on the one-way interview card.
 - `deleteLabel` is the `aria-label` and `title` of the delete icon button (*Remove automation* on the one-way interview card).
