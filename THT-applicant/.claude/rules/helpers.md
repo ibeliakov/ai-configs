@@ -367,6 +367,29 @@ export const getServerSideProps = wrapper.getServerSideProps(
 - A new API route that proxies to the API calls `removeRelayHeaders(req.headers)` and passes `headers: getRelayHeaders(req)` to the proxy. Do not use a `proxyReq` hook for this: http-proxy skips it for requests with an `Expect` header.
 - `API_RELAY_SECRET` is a server variable. Never give it a `NEXT_PUBLIC_` name and never log it; log axios errors through `toLoggableError`.
 
+API path list (sc-49280): `pages/api/[...all].ts` forwards to the API only the method + path pairs in `API_PATH_LIST` (`ipAccess/apiPathList`).
+
+```ts
+if (rejectDeniedIp(req, res)) {
+  return;
+}
+
+if (rejectUnlistedApiPath(req, res)) {
+  return;
+}
+```
+
+| Export | Purpose |
+|--------|---------|
+| `API_PATH_LIST` | `"METHOD /path"` entries: every call the browser sends through `/api`, built from the `apiUrl.ts` constants, plus the job-board feed and email-pixel paths that the API puts into links. A `:param` segment matches one segment of `[A-Za-z0-9_-]` |
+| `isListedApiPath(method, path)` | Exact, case-sensitive match of the path without the query string; nothing is decoded, so `%2F`, `..` and `;` never match |
+| `getApiPathMode()` | `API_PATH_MODE`: unset or `observe` = log only, `enforce` = refuse. Any other value is `observe`, warned once per value |
+| `rejectUnlistedApiPath(req, res)` | Called right after `rejectDeniedIp`. For a path not on the list it logs `API path not allowed (<mode>): <METHOD> <path> host=… ip=… ua="…"`; in `enforce` it answers 404 with no body and `X-Robots-Tag` and returns `true` |
+
+- A new browser call through `/api` gets an entry in `API_PATH_LIST` in the same change, with its method. `apiPathSync.test.ts` fails when a `/api/…` path or `PATH_API_*` constant in the code is not on the list.
+- A call made only from `getServerSideProps` goes straight to the API (`NEXT_PUBLIC_API`) and stays off the list; add it to `CALLED_ONLY_IN_GET_SERVER_SIDE_PROPS` in `apiPathSync.test.ts`.
+- Keep a path in a constant or a literal starting with `/api/`; a path built from variables in its first segments cannot be checked by the sync test.
+
 ### `helpers/debugLogger.ts`
 
 `isDebugEnabled()` — true in development or when `localStorage.debug_logs` is `'true'`. Gate debug-only logging with it instead of leaving `console.log` in code.
