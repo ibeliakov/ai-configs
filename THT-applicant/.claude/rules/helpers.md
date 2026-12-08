@@ -68,11 +68,11 @@ Feature-specific API functions. Use these instead of calling ClientApi directly 
 | `pageSettings.ts` | Page-level settings and configuration |
 | `redirectUrl.ts` | URL redirect utilities |
 | `feedbackPerformanceApi.ts` | Feedback and performance data |
-| `internetSpeed.ts` | Internet speed detection |
-| `mediaStoreManager.ts` / `mediaStoreManagerAWS.ts` | Media upload management |
+| `mediaStoreManagerAWS.ts` | Media upload management |
 | `deviceTrackingApi.ts` | `trackDeviceEventAPI(goal)` — fire-and-forget GET to the device-tracking endpoint; `goal` is serialised into `request_goal_id` (used for media-access telemetry on the interview page) |
 | `assessmentSittingApi.ts` | Monitored assessment sitting (THT-docs `docs/api/assessment-monitoring.md` §6): `openSittingAPI`, `verifyTurnstileAPI`, `setupSittingAPI`, `newPairingCodeAPI`, `heartbeatSittingAPI`, `sendSittingEventsAPI`, `uploadSittingSnapshotAPI` (multipart with an explicit `multipart/form-data` header), `closeSittingAPI`; `closeSittingOnUnloadAPI` and `sendSittingEventsOnUnloadAPI` for a hidden page or `pagehide` (keepalive `fetch`, `sendBeacon` fallback) |
 | `assessmentPairingApi.ts` | Paired-phone page (same contract, §8): `checkPairingCodeAPI`, `claimPairingCodeAPI`, `phoneHeartbeatAPI`, `phoneContinueAPI`; `phoneHeartbeatOnHideAPI` sends `visible: false` on hide / `pagehide` the same unload-safe way |
+| `recordedInterviewApi.ts` | Candidate side of the one-way interview redesign (THT-docs `docs/api/recorded-interviews.md`, base path `/api/candidate/recorded-interviews`, URLs `PATH_API_RECORDED_INTERVIEW*` in `constants/apiUrl.ts`). `CandidateInterviewApi` is the interface the screens use (`readRoot`, `readAnswers`, `setFormat`, `startQuestion`, `createAttempt`, `rejectAttempt`, `createUpload`, `presignParts`, `listParts`, `completeUpload`, `putPart`, `saveAnswer`, `retryProcessing`, `submit`, `logActivity`, `readPrivacyAccepted`, `acceptPrivacy`); `liveInterviewApi` implements it on `ClientApi` and returns the envelope's `data`. Every write to `/api/candidate/recorded-interviews` (the methods from `setFormat` to `logActivity`, except the read `listParts` and `putPart`) takes `CandidateIds` (`interview_uuid`, `assignment_id`, `submission_id`) and a body with a `request_id`. Three methods are outside that rule and take neither: `readPrivacyAccepted(uuid)` reads `privacy_policy_viewed` from `GET /api/candidate/interview/settings`, `acceptPrivacy(candidateUrlQueryString)` sends only `candidate_url_query_string` to `PUT /api/privacy-policy-notice`, and `putPart(url, headers, blob)` sends a presigned S3 part with `XMLHttpRequest`, not `ClientApi` (only the given URL, headers and blob: anything added breaks the signed request), and resolves with the ETag without quotes; it rejects when the status is not 2xx, the ETag is missing or the upload makes no progress for `PART_UPLOAD_STALL_MS` (30 s). Only the page `components/pages/RecordedInterview` (which provides it) and `useInterviewLinkCheck` import `liveInterviewApi`; everything below the page takes the API from `useInterviewApi()`, so the preview page can provide `createPreviewApi` instead |
 
 Requests from the browser go through the same-origin proxy `pages/api/[...all].ts`, so a relative `/api/...` URL also works for `navigator.sendBeacon`.
 
@@ -152,6 +152,8 @@ Date patterns: `dateOnlyRegexp` (`YYYY-MM-DD` without time), `dateTimeWithOffset
 
 `htmlTagRegexp` — one HTML tag, `/<[^>]*>/g`, the same pattern as the backend `removeHtmlTags`. It is global, so use it with `replace`, not `test`; for stripping go through `stripHtmlTags` in `string.ts`.
 
+`takeKeyRegexp` — a take key `<uuid>:<questionId>:<attemptId>` of the recorded interview take store, `/^.+:(-?\d+):(\d+)$/`; the question id may be negative (the unsaved questions of a preview). Read a key through `parseTakeKey` in `recordedInterview/takeStore.ts`.
+
 ### `helpers/rulesFileds.ts`
 
 Ant Design v3 `Form` validation rule builders — **always use these instead of writing inline rules**.
@@ -186,6 +188,7 @@ Date formatting and time-zone utilities. Check here before writing date formatti
 |--------|---------|
 | `parseServerDate(date)` | Server date-time without offset → local `Dayjs` (read as UTC). A date-only value stays on its calendar day; an explicit `Z` / offset is kept |
 | `getTimeWithTimeZone(date?)` | `parseServerDate` that returns `undefined` for an empty value |
+| `isServerDatePast(date?, marginMs = 0)` | The server date-time is now or earlier, or less than `marginMs` ahead; `false` for an empty value (the review screen reads a playback URL again shortly before its `expires_at`) |
 | `getFormattedDate` / `getFormattedTime` / `getFormattedDateWithTime` | `getTimeWithTimeZone` formatted with `FORMATE_DATE` / `FORMATE_TIME` / `FORMATE_DATE_WITH_TIME` |
 | `parseCalendarDate(date)` | Calendar part of a `YYYY[-MM[-DD]]` value (time and offset ignored) — resume job history dates, which can be partial |
 | `toTimeZone(date, timeZone?)` | UTC date-time shown in `timeZone`; an empty or unknown zone falls back to the browser zone instead of throwing |
@@ -258,7 +261,10 @@ import {
 
 ### `helpers/mediaAccessGuide.ts`
 
-`getMediaAccessGuide(status, cameraOnly?)` — the troubleshooting copy for a `MediaAccessStatus`: `{ title, steps, recheckLabel?, reload?, copyLink? }` with steps for the detected browser and OS, `null` for `ok` / `pending`. Shared by `templates/MediaAccessProblem` (one-way interview) and the assessment camera step (`templates/TroubleshootGuide`).
+`getMediaAccessGuide(status, cameraOnly?, userAgent?)` — the troubleshooting copy for a `MediaAccessStatus`: `{ title, steps, recheckLabel?, reload?, copyLink? }` with steps for the detected browser and OS, `null` for `ok` / `pending`. Shared by `templates/MediaAccessProblem` (one-way interview) and the assessment camera step (`templates/TroubleshootGuide`). Without `userAgent` the browser comes from the cached `getDeviceInformation()`; with it, from that string (parsed with `device-detector-js`, the last result memoised).
+
+- `detectMediaAccessPlatform(userAgent?)` — `{ browser, os, mobile }`: `browser` is `chrome` (also Edge, Opera, Brave), `firefox`, `safari_mac`, `safari_ios`, `ios_other`, `android` or `other`; `os` is `mac`, `windows` or `other`
+- `getSystemPrivacySteps(devices, userAgent?)` — the system privacy settings steps for `camera`, `microphone` or `both`: macOS, Windows, or generic steps for any other OS; the recorded interview adds them to its blocked topic on a Mac or a Windows computer
 
 ### `helpers/clipboard.ts`
 
@@ -409,6 +415,156 @@ API address check (sc-49283): `NEXT_PUBLIC_API` must be `https:`; `http:` is acc
 
 ---
 
+## Recorded interview (`helpers/recordedInterview/`, `hooks/recordedInterview/`)
+
+The candidate's recorded-answers flow of the one-way interview redesign (epic 45130), for an assignment with `flow: 'recorded_v1'`; a `legacy` assignment keeps today's `components/views/Interview` untouched. API: `src/api/recordedInterviewApi.ts` (above). Types: `src/interfaces/recordedInterview.ts`. State: the legacy-pattern slice `src/store/slices/recordedInterview/` (serialisable only; its pure screen rules are in `flow.ts`, e.g. `getResumeScreen`, `getResumeQuestionNumber`, `getStartScreen`, and `isSkippedByServer(question, answer, blockers)`: a prep question whose current server state is empty or `failed` while the submit blockers are known and none names it, so the server took it as skipped; the one predicate of the review rows and the question screen). Screens: `components/views/RecordedInterview` (see `components.md`). Recordings, the take store and the upload queue stay outside Redux.
+
+Rules:
+- Read a failed command with `getCandidateInterviewError`, never `handleError`: candidate screens show their own message. To show it, hand the error to the slice's `applyCommandError(api, error, scope?)` (`redux.md`), which chooses the screen by the code:
+  - `scope` given and no longer current (another session or submission meanwhile) → nothing; the error is only returned.
+  - `SUBMISSION_REPLACED` → re-read the root and apply it as a replacement (`REPLACE_RECORDED_INTERVIEW_SUBMISSION`): answers cleared, welcome with the replaced note unless the new root opens on a final screen. The previous submission id is queued in `replacedSubmissionIds` for take cleanup only when it exists, differs from the submission id of the re-read root and is not listed yet; a re-read that returns the same submission queues nothing, so the takes of that submission stay. `InterviewProviders` then removes the local takes of a listed submission or of a submission other than the current one (`selectIsStaleSubmission`) and clears the handled ids (`clearReplacedSubmissions`).
+  - `SUBMISSION_IMMUTABLE`, `VERSION_CONFLICT`, `SUBMISSION_VERSION_CONFLICT` → re-read the root (`REFRESH_RECORDED_INTERVIEW_ROOT`); the screen comes from `getRefreshedScreen(state, root)`, in this order: a final entry screen of the new root wins (confirmation for a submitted submission, past due, unavailable); on the `format` screen, when `needsFormat(root)` is now false (the format is locked, e.g. by another tab, or only one format is allowed), navigation goes on through `getStartScreen(…, 'format')`: the device check unless it was done, otherwise the resume screen; in any other case the screen stays and no message is shown. A root of another submission is applied as a replacement (above); a re-read of the same submission with a lower `submission.version` keeps the current root.
+  - `PREP_TIME_EXPIRED`, `QUESTION_OUT_OF_ORDER` → re-read the root, then go to `getResumeScreen(root, answers)`, but only when the read is still current and the screen after the re-read is not final (`isTerminalScreen`: unavailable, confirmation, past due).
+  - `FLOW_MISMATCH` → reload the page.
+  - `DEADLINE_PASSED` → past due. `ASSIGNMENT_UNASSIGNED`, `ASSIGNMENT_NOT_SENT`, `CANDIDATE_INACTIVE`, `ENTITLEMENT_DISABLED`, `INTERVIEW_NOT_FOUND` → unavailable with the reason `unassigned`, `awaiting_send`, `inactive`, `disabled`, `not_found`.
+  - Any other code (`NETWORK` and `UNKNOWN` included) → the slice `error`: the network message for `NETWORK`, the generic "Something went wrong. Please try again." otherwise, shown inline by the screen next to its action.
+  - A failed re-read is shown by its own code through the past due, unavailable and inline branches above; a re-read that returns a `legacy` root in live mode reloads the page.
+- Every write to `/api/candidate/recorded-interviews` sends a `request_id`: a new one per intent, the same one only when that command is retried after an uncertain result (`callCommand`). `acceptPrivacy` (`PUT /api/privacy-policy-notice`, body `candidate_url_query_string` only) and the presigned `putPart` take none: never add one to them.
+- Never send the interview UUID, presigned URLs or file names to monitoring.
+
+### `errors.ts`, `commands.ts`
+
+| Export | Purpose |
+|--------|---------|
+| `getCandidateInterviewError(error)` | `{ code, status, details }`: `NETWORK` (status `null`) without a response; otherwise the envelope `code` when it is a known `CandidateErrorCode`, else `UNKNOWN`. `details` keeps only the fields present: `current_version`, `current_revision`, `due_at`, `prep_deadline_at`, `submit_blockers`, `tries_remaining` |
+| `newRequestId()` | A UUID v4 (`crypto.randomUUID`, or `uuid` with `crypto.getRandomValues`) |
+| `callCommand(key, command)` | Runs `command(requestId)` and returns `CalledCommand<T>`: `{ ok: true, result }` or `{ ok: false, code, error }`. The request id is kept per `key` while the outcome is uncertain (`NETWORK`, `UNKNOWN`), so a retry of the same intent reuses it; it is dropped after a success or any other error |
+| `isUncertainCode(code)` | `NETWORK` or `UNKNOWN`: the server may have applied the command |
+| `sameScope(first, second)` | Two `CommandScope`s (slice `session` and `submissionId`) are the same: a late result of an older scope is ignored |
+
+### Texts: `presentation.ts`, `questionTexts.ts`, `recordingTexts.ts`
+
+| Export | Purpose |
+|--------|---------|
+| `PRIVACY_POLICY_URL` | The privacy policy link of the welcome screen |
+| `formatQuestionCount(count)` | `1 question` / `3 questions` |
+| `formatProgress(answered, total)` | `2 of 5 answered` |
+| `formatEstimatedTime(seconds)` | `About 4 minutes` (minutes rounded up); `null` for an empty, zero or negative value |
+| `formatDueDate(dueAt, timeZone?)` | `Dec 21, 2026` in the zone (through `toTimeZone`); `null` for an empty or invalid value |
+| `formatSender(presentation, separator)` | Recruiter and company joined by `separator`, one of them when the other is empty or both are the same |
+| `SUBMIT_INTERVIEW_LABEL` | `Submit interview` |
+| `formatSeconds(seconds)` | `1 second` / `30 seconds` |
+| `formatUploadWaitNote(percent)` | `Finishing your last upload` or `Finishing your last upload, 40%` |
+| `formatClock(ms, rounding = 'down')` | `m:ss`; `ClockRounding` `up` for countdowns |
+| `formatLength(seconds)` | Whole minutes as `2 minutes`, anything else through `formatSeconds` |
+| `formatTriesLeft(remaining, limit)` | `2 of 3 tries left`, `No tries left` |
+| `formatPrepCountdown(remainingMs)` | `Recording starts in 0:30` (rounded up) |
+
+### Recording: `mediaFormats.ts`, `soundAnalysis.ts`
+
+| Export | Purpose |
+|--------|---------|
+| `pickRecorderMimeType(format)` | The first `MediaRecorder` type the browser supports for `recorded_video` (MP4 first, then WebM) or `recorded_voice` (WebM Opus, MP4, Ogg); `null` without `MediaRecorder` or a supported type |
+| `RECORDER_BITS_PER_SECOND` | 2.5 Mbit/s for video, 128 kbit/s for voice |
+| `toUploadContentType(mimeType)` | The type without codecs, lower case: the `content_type` of the upload |
+| `recordingFileName(format, mimeType, questionNumber)` | `question-2.webm` / `.mp4` / `.m4a` / `.ogg`, falling back to WebM for the format |
+| `rmsToDbfs(rms)` | dBFS clamped to `MIN_DBFS` (−100) … 0 |
+| `createSoundStats()` / `addSoundFrame(stats, dbfs)` | `SoundStats` of one take: frames, frames above `SILENCE_DBFS` (−60), all levels |
+| `classifyTake(stats, quietThresholdDbfs)` | `no_sound` when no frame was heard (also for a take that was never measured), `very_quiet` when the 95th percentile level is below the threshold, else `none` |
+
+### `questionMachine.ts`
+The pure state machine of one recorded question; `useQuestionFlow` drives it. `QuestionFlowState`: `waiting_previous`, `ready`, `prep`, `recording`, `recorded`, `no_sound`, `mic_fix`, `quiet_confirm`, `accepting`, `done`.
+
+| Export | Purpose |
+|--------|---------|
+| `createQuestionMachine({ question, redo, waiting, refundPending? })` / `questionMachineReducer(machine, event)` | The initial `QuestionMachine` (starts in `prep` when a started prep has no attempt yet, `waiting_previous` while the previous upload runs) / the next one for a `QuestionEvent`; an event that does not apply returns the same machine |
+| `hasPrep(question)` / `prepMsOf(question)` | The question has prep seconds / prep in ms |
+| `needsPrep(question, redo)` / `shouldResumePrep(question, redo)` | The prep intro comes first (prep, not a redo, not started) / a started prep with no attempt continues |
+| `isRecoverableTake(question)` | A failed upload of a question without prep that can be redone: the try is given back |
+| `canStart`, `canStartNow`, `canRecord`, `canRecordAgain(machine, waiting)`, `canUse(machine, quietConfirmed)`, `mustWait(machine, waiting)` | What the screen may offer now |
+| `isBusyState(state)` | `prep`, `recording`, `recorded`, `quiet_confirm`, `accepting`: `useQuestionFlow` sets the slice `busy` flag from it, which hides Save and finish later and holds the upload failure gate |
+| `durationOf(machine)` | The kept take's duration, `0` without one |
+
+### `takeStore.ts`
+Recorded takes on the device, so an answer survives a reload until it is uploaded. IndexedDB `tht-recorded-interview` (chunks stored as `ArrayBuffer`, which fake-indexeddb in tests keeps, unlike a jsdom `Blob`); takes older than 7 days are purged on open.
+
+| Export | Purpose |
+|--------|---------|
+| `createTakeStore()` | The IndexedDB store; when IndexedDB does not open (private mode, blocked, 5 s timeout) the memory store. A take that later fails to write (quota) moves to memory, and `persistent` turns `false` |
+| `createMemoryTakeStore()` | In-memory `TakeStore` with `persistent: false` (the preview, tests) |
+| `TakeStore` | `createTake`, `appendChunk`, `finishTake`, `updateTake`, `getTake`, `listTakes(uuid)`, `readBlob`, `readSlice`, `saveUploadPart`, `getUploadParts`, `removeTake`, `purgeOlderThan`; `TakeStatus` `recording` → `saved` → `queued` → `uploading` → `uploaded`, or `failed` |
+| `takeKeyOf(uuid, questionId, attemptId)` / `parseTakeKey(takeKey)` | `uuid:question:attempt` / back to `{ questionId, attemptId }` through `takeKeyRegexp` (a negative question id of a preview is kept), `null` for another shape |
+
+When `persistent` is `false`, the screens tell the candidate to keep the tab open until the upload ends.
+
+### `uploadQueue.ts`
+Multipart upload of saved takes, one at a time: `createUpload`, presigned parts in batches of 100 (renewed 5 minutes before they expire), `putPart` per `part_size_bytes`, `completeUpload`, then `saveAnswer` with `state: 'accepted'`. Parts already stored are listed and skipped after a reload. A failed step is retried after 1, 2, 4 and 8 s, and the fifth failure fails the item (Retry starts it again). A stopping code (`ASSIGNMENT_NOT_SENT`, `ASSIGNMENT_UNASSIGNED`, `CANDIDATE_INACTIVE`, `ENTITLEMENT_DISABLED`, `INTERVIEW_NOT_FOUND`, `DEADLINE_PASSED`, `SUBMISSION_REPLACED`, `SUBMISSION_IMMUTABLE`) ends the item at once, without the backoff, and calls `onStopped`: `SUBMISSION_REPLACED` and `SUBMISSION_IMMUTABLE` drop it from the queue, the others fail it. Before uploading a resumed take (`resumePending`, `retry(takeKey)`) the queue reads the answers: when the take's answer (`answer_id`) now names another try with a higher `answer_revision`, it reads the root, removes the device copy and passes the root to `onSuperseded`, with no upload and no failed item. When the answers show the take already accepted, it reads the root instead of uploading: an `available` root of the same submission settles the take (`onAccepted` with the root's submission facts); a root that names another submission or is no longer `available` (for example `unassigned` with the same `submission_id`) goes to `onSuperseded`, and the item leaves the queue while the device copy stays. A `VERSION_CONFLICT` from an upload command runs this check once, without a failure count or a wait (Try again allows it once more). Offline it pauses and resumes on `online`.
+
+| Export | Purpose |
+|--------|---------|
+| `createUploadQueue(deps)` | `UploadQueue` (`enqueue`, `retry(takeKey?)`, `resumePending()` for takes left `saved`, `queued` or `uploading`, `subscribe`, `snapshot`, `whenDone`, `dispose`). `UploadQueueDeps`: `api`, `store`, `ids()`, `onAccepted(questionId, result)`, `onSuperseded(target, root)` (gets the root it has just read: the submission was replaced, the server holds a newer try of the take, or a take the server already accepted belongs to a root that is no longer `available`; in that last case `root.submission.submission_id` can still equal `target.submission_id`, so read the root's `availability` and do not ignore the call because the ids match), `onStopped?(target, error)` (reports the take that a stopping code ended at once; it does not stop the queue, which goes on with the next waiting take; `InterviewProviders` hands the error to `applyCommandError` when `target` is still the current submission), `online?()` |
+| `UploadSnapshot` | `{ state, percent, items }`, state `idle`, `uploading`, `paused`, `failed` or `done`; each item has `takeKey`, `questionId`, `attemptId`, `state`, `percent`. Read it in React through `useUploadQueue` |
+| `whenDone(takeKey)` | Resolves once the take is uploaded and accepted; rejects with the item's error, with `TAKE_NOT_QUEUED` for a take that was never enqueued, or with the disposed error after `dispose()` |
+| `liveQueueOf(store)` | The queue that is not disposed for a take store, `null` without one |
+| `uploadSessionOf(take)` | The `createUpload` body of a take without `size_bytes` (`answer_id`, `answer_revision`, `attempt_id`, `file_name`, `content_type`): the queue adds the size; `useQuestionFlow` opens the session of a prep question's take with it as soon as recording starts |
+| `itemsOfTake(items, questionId, attemptId)` | Snapshot items of one take; `attemptId` `null` gives every take of the question |
+
+### Before the questions: `connectionCheck.ts`, `troubleshooting.ts`
+
+| Export | Purpose |
+|--------|---------|
+| `checkConnection({ timeoutMs = 10000, slowMs = 3000 })` | `ConnectionResult`: `offline` when `navigator.onLine` is false (no request); `failed` when `GET /favicon.ico?ts=` (no cache) times out or rejects; `slow` above `slowMs` or on a `2g` / `slow-2g` connection; else `ok`. Any HTTP status counts as reachable |
+| `getTroubleshootTopics({ userAgent, video })` | `TroubleshootEntry[]` (`key`, `title`, `steps`) in the order `blocked` (the `getMediaAccessGuide` steps for that user agent, plus the system privacy steps on a Mac or Windows), `cant_hear`, `camera` (video only), `slow`; phone or computer steps |
+| `getCameraSteps(userAgent)` | The steps of the guide's `camera` topic for a phone or a computer: `templates/CameraFixPanel` shows them when the camera stops working on a question |
+
+### Entry and question content: `toDoEntry.ts`, `attachments.ts`
+
+| Export | Purpose |
+|--------|---------|
+| `buildInterviewHref(item)` | `/interview/<uuid>`, with `?from=to-do` for a `recorded_v1` item only (the to-do list) |
+| `isFromToDo(query)` | The query has `from=to-do` (also among repeated values): the screens show the back link to the to-do list |
+| `getToDoInterviewProgress(interview)` | `{ answered, complete, count }` of a to-do item: a `recorded_v1` item is complete only when `completed` (after submit) and counts rows with an `answer_url` before that; a legacy item is complete when every row has an `answer_url` |
+| `toQuestionAttachments(attachments)` | `QuestionAttachment[]` (`key`, `name`, `contentType`, `url`) of the attachments that have a `download_url`; name `Attachment` when blank |
+| `isImageAttachment(attachment)` / `getAttachmentTypeLabel(attachment)` | `image/*` / `PDF`, `PNG`… from the extension or the content type (at most 5 letters), else `File` |
+| `preloadImage(url)` | Resolves when the image loads, rejects when it does not; the attachment list opens the lightbox only after it |
+| `downloadFile(url, fileName)` | Fetches the signed URL and saves it under `fileName` through a temporary object URL, whatever the S3 content disposition; rejects on a non-2xx answer |
+
+Signed URLs are used as given, because the `?t=` of `nocacheUrl` breaks the signature: `<MediaFile cacheBust={false} … />`, and for the lightbox `<ImageLightbox image={{ url, label, cacheBust: false }} onClose={…} />` (`cacheBust` is a field of the `image`, not a prop).
+
+### Preview as candidate: `previewApi.ts`, `previewMessages.ts`
+`/interview-preview?session=<id>` shows the recruiter's unsaved interview from the myAccount builder (`helpers/recordedInterviews/previewHandshake.ts` there), with nothing saved.
+
+| Export | Purpose |
+|--------|---------|
+| `PreviewMessage` | `tht-ri-preview:ready` (the preview to its opener), `tht-ri-preview:body` with the root, `tht-ri-preview:error` with a message; every message carries the `session` |
+| `parsePreviewMessage(event, expected)` | The message when its `source`, `origin` and `session` match `PreviewSender` and the body passes `isPreviewBody`, else `null` |
+| `getAllowedOpenerOrigin()` | `http://localhost:3000` in development, else the origin of `NEXT_PUBLIC_MYACCOUNT_DOMAIN`; `null` when unknown |
+| `isPreviewBody(value)` | The value has the shape of a `CandidateInterviewRoot` |
+| `readStoredPreviewBody(session)` / `storePreviewBody(session, body)` | The body in `sessionStorage` (`interview_preview_body:<session>`) through `safeStorageCall`, so a reload of the preview tab needs no new handshake |
+| `createPreviewApi(body)` | A `PreviewInterviewApi`: `CandidateInterviewApi` in memory with the live rules (versions, redo, tries, prep, upload states and error codes), parts "uploaded" after `PREVIEW_PART_DELAY_MS`, playback from object URLs, submit with confirmation `PREVIEW`; prep questions stay hidden until `startQuestion`. Call `release()` when done: it revokes the object URLs |
+
+### Hooks (`hooks/recordedInterview/`)
+
+| Hook | Purpose |
+|------|---------|
+| `useInterviewApi()` / `InterviewApiContext` (`interviewApiContext.ts`) | The `CandidateInterviewApi` of the page (live or preview); throws outside the provider |
+| `useTakeStore()` / `TakeStoreContext` (`takeStoreContext.ts`) | The `TakeStore` of the page; throws outside the provider |
+| `useUploadQueue()` / `UploadQueueProvider` (`useUploadQueue.tsx`) | `{ queue, snapshot }`, the snapshot through `useSyncExternalStore` |
+| `useInterviewMedia()` / `InterviewMediaProvider` (`useInterviewMedia.tsx`) | One camera and microphone stream for the whole flow (`video` prop): `{ status, cause, stream, video, micName, micLost, mics, selectedMicId, cameraReady, cameraLost, request, selectMic, recover, release }`; `MediaStatus` `idle`, `requesting`, `ready`, `blocked`, `not_found`, `error`. The chosen microphone is remembered in `localStorage['audioDeviceId']`; `micLost` turns on when the microphone track ends or stays muted, or the chosen microphone leaves the device list; `cameraLost` when the camera track ends or stays muted. `recover(): Promise<boolean>` asks the browser again only for the devices that stopped working (the selected microphone by its exact id, or the remembered or default one; a fresh camera track) and keeps the working track, or runs `request()` when there is no stream; it resolves `true` when the stream then has a live microphone and, for video, a live camera (also when nothing was lost), otherwise `false`. A failed device request sets `cause` only while it is still the current one. When `release()` or another device request (`request()`, `selectMic`) overtakes the request `recover()` makes itself for replacement tracks, `recover()` resolves `false`, stops the tracks that arrive late and leaves the state alone, so `cause` can stay `null` (after `release()` the status is `idle`). A `recover()` started while a `request()` is in progress first waits for it; when `release()` came meanwhile (called directly, or by the provider unmounting or changing `video`), it resolves `false` and asks for nothing, the way `selectMic` drops a choice that waited; a `selectMic` or another `recover()` that starts after the same request does not cancel it. Otherwise it reads the stream again and, when there is none (the request failed), calls `request()` once more. Use `cause` to choose a device message, not as the reason for every `false`. A start, Try again or Record again after a lost device calls it first (`useQuestionFlow`) |
+| `useMicLevel(stream)` | `MicLevel`: live `level` (0–1) and `dbfs`, `heard`, `silentFor5s`, `supported`; `startTake()` / `endTake()` collect the `SoundStats` of a take for `classifyTake` |
+| `useTakeRecorder(options)` | `MediaRecorder` with 1 s chunks to `onChunk(seq, data)`; `{ recording, elapsedMs, canStop, msUntilStop, start, stop }` with `minMs` / `maxMs`; `onStop(reason, durationMs, complete)` with `StopReason` `user`, `max`, `mic_lost`, `page_hidden` |
+| `useQuestionFlow(question, { redo })` | The whole recorded question: prep, attempt, recording, sound check, take kept on the device and queued, Use this answer; `QuestionFlow` (`state`, `triesRemaining`, `prepRemainingMs`, `playbackUrl`, `soundWarning`, `storedOnDevice`, `micLevel`, `start`, `startNow`, `stop`, `recordAgain`, `useAnswer`, `error`…). Holds the screen wake lock while mounted. Messages: `QUESTION_FLOW_MESSAGES` |
+| `useWaitForPreviousUpload(questionId)` | `{ waiting, percent }` of the upload of the questions before; polls the root while only the server knows that upload |
+| `useChoiceAnswer(question)` | A multiple choice answer: `ChoiceAnswer` (`acceptedOptionId`, `final`, `waiting`, `saving`, `restoring`, `restoreFailed`, `error`, `save(optionId)`, `retryRestore`); when the question already has an answer revision it does not know, reads the answers to show the option chosen before |
+| `useAnswerReads()` (default export) | `{ read, reading }`: `GET /answers` into the slice, one read at a time per Redux store; a read asked for while one runs makes it read again, `read()` resolves `false` when the read failed or the scope changed |
+| `useServerUploadPoll(active, refresh)` | Calls `refresh` every `SERVER_UPLOAD_POLL_MS` (10 s) while `active` |
+| `useInterviewLinkCheck(uuid, checkId)` | `checking`, then `recorded` or `not_recorded` from a client read of the root; used when the SSR settings read failed (`InterviewLinkCheck`) |
+
+### Test fakes (`src/test/recordedInterviewFakes.ts`)
+jsdom has no `MediaRecorder`, `getUserMedia`, `AudioContext` or `URL.createObjectURL`. `installMediaFakes()` stubs all of them plus media `play` / `pause` / `load` and returns `{ mediaDevices, restore }`; with it come `FakeMediaStream`, `FakeMediaStreamTrack`, `FakeMediaRecorder`, `FakeAudioContext`, `setFakeMicAmplitude`, `createFakeStream`, `createFakeChunk`, `mediaError(name)`, `FAKE_MIC`, `FAKE_CAMERA` and `installFakeClock()`. Use them instead of stubbing inline.
+
+---
+
 ## Hooks (`src/hooks/`)
 
 | Hook | File | Purpose |
@@ -423,6 +579,7 @@ API address check (sc-49283): `NEXT_PUBLIC_API` must be `https:`; `http:` is acc
 | `useRerenderKey` | `hooks/useRerenderKey.ts` | Force re-render key |
 | `useTextSize` | `hooks/useTextSize.ts` | Candidate text size (`normal`, `larger`, `largest`) stored in `localStorage['candidate_text_size']`; used by `templates/CandidateFlowLayout` |
 | `useCopyLink` | `hooks/useCopyLink.ts` | Copies the current page link: `{ copied, copyLink }`, `copied` resets after 2 s |
+| `useWakeLock` | `hooks/useWakeLock.ts` | Screen wake lock while `active` is true, taken again when the page becomes visible and released on unmount; does nothing without `navigator.wakeLock` or when the request is refused. The named `useWakeLock(active)` returns nothing (the recorded question screen); the default export returns `{ supported, held, request, release }` (`UseWakeLock`, the paired phone page) |
 | `useTurnstileWidget` | `hooks/useTurnstileWidget.ts` | Cloudflare Turnstile widget in a container ref: `{ status: 'loading' \| 'ready' \| 'unavailable', retry }`; calls `onToken(token)` and `onUnavailable()` (no site key, script load error or timeout, widget error, unsupported browser); `retry` resets the widget or reloads the script when it never loaded. Used by the assessment setup and the paired phone page |
 
 ---
