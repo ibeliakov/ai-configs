@@ -100,7 +100,7 @@ jsxSingleQuote: false
 ```
 
 - `.eslintrc.js` mirrors THT-myAccount: `eslint:recommended` + `@typescript-eslint/recommended`, react-hooks, jsx-a11y.
-- Rules that bite most: `@typescript-eslint/no-unused-vars` (error, no ignore patterns — drop unused params and imports, use `omit` instead of a dead rest-sibling binding), `consistent-type-definitions: type`, `no-restricted-imports` for raw `useSelector`/`useDispatch`, for `moment` / `moment-timezone` / bare `dayjs` and for antd `DatePicker` / `TimePicker` / `Calendar`, `jsx-quotes: prefer-double`.
+- Rules that bite most: `@typescript-eslint/no-unused-vars` (error, no ignore patterns — drop unused params and imports, use `omit` instead of a dead rest-sibling binding), `consistent-type-definitions: type`, `no-restricted-imports` for raw `useSelector`/`useDispatch`, for `moment` / `moment-timezone` / bare `dayjs`, for antd `DatePicker` / `TimePicker` / `Calendar` and for `@sentry/*` outside `helpers/monitoring/providers/`, `jsx-quotes: prefer-double`.
 - Only deviation from myAccount: `no-empty` allows an empty `catch {}`.
 - `npm run lint` must stay at 0 errors; `npx tsc -p tsconfig.json --noEmit` must stay clean.
 
@@ -116,6 +116,8 @@ src/
   helpers/
     ClientApi.js  Axios instance with auth headers (JS, not TS)
     forActions.ts error helpers (getErrorMessage, showError, handleError)
+    errorStatus.ts getErrorStatus / getErrorResponse (no antd)
+    monitoring/   error monitoring facade (Sentry behind providers/)
     storage.ts    localStorage helpers
     regexp.ts     all project regex patterns
     rulesFields.ts AntD Form validation rule builders
@@ -162,5 +164,5 @@ Data flows down, events bubble up.
 |---|---|
 | `helpers/authWrapper.js` | Route guards — legacy JS |
 | `helpers/Utils.js` | Legacy utility collection |
-| `helpers/ClientApi.js` | Axios instance — JS file, edit only for auth/header changes |
+| `helpers/ClientApi.js` | Axios instance — JS file, edit only for auth/header changes; the `reportApiError` call at the top of the error interceptor stays first |
 | `src/store/configureStore.ts` | Store bootstrap — do not restructure |

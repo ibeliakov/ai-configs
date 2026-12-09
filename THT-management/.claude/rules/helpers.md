@@ -24,6 +24,8 @@ const response = await ClientApi.post('/api/management/items', body);
 
 Requests to `/api/auth/login` and `/api/auth/login/pin/request` (exact `config.url`) and every request that carries the `MGMT_MCP_REQUEST_HEADER` header (`constants/mgmtMcp.ts`) always go with `Authorization: API_KEY`, even with a session, and are marked `_apiKeyAuth`. A 419 on a marked request is rejected with the original error: no token refresh, no retry, no `forceLogout`. Pass these paths as `url` exactly as written: a full URL or a query string inside `url` does not match.
 
+The first line of the response error interceptor is `reportApiError(error)` (`helpers/monitoring`): every failed request goes to monitoring before the 419 handling. Keep it first and do not add other reporting here.
+
 ### `helpers/forActions.ts`
 
 Error handling helpers — same API as THT-myAccount `helpers/forActions.ts`:
@@ -32,10 +34,11 @@ Error handling helpers — same API as THT-myAccount `helpers/forActions.ts`:
 |----------|---------|
 | `getErrorMessage(error, fallback?)` | `data.full_message` → `data.message` → `result_text` (not `failure`/`Success`) → top-level `message` (not on 401/419) → `fallback` (default *Some error occurred*) |
 | `getVisibleErrorMessage(error, fallback?)` | `''` for 401/419, otherwise `getErrorMessage` — for legacy redux `FAILURE` payloads that containers toast with `error && …` |
-| `getErrorStatus(error)` | HTTP status, or `undefined` without a response |
 | `getErrorData(error)` | The error envelope's `data` (`message`, `full_message`, `code`, plus `attempts_left`, `retry_after_seconds`, `retry_after_minutes` on login 2FA errors) — for backend codes |
 | `showError(error)` | Ant Design `notification.error` with `getErrorMessage`; no toast for 401/419 (`response.status` or `response.data.status`) |
 | `handleError(error)` | Runs `showError` — the default for `catch` blocks |
+
+The status comes from `helpers/errorStatus.ts`: `getErrorStatus(error)` (HTTP status, or `undefined` without a response) and `getErrorResponse(error)`. The file imports nothing from antd, so the monitoring layer can read a status without pulling notifications in.
 
 All helpers take `error: unknown`. Types live in `interfaces/common.ts`: `ApiResponse<T>`, `PageData<T>`, `ResponseSearch<T>` (= `ApiResponse<PageData<T>>`), `ApiErrorData`, `ApiErrorBody`, `QueryError`.
 
@@ -52,7 +55,7 @@ try {
 dispatch({ type: FAILURE(GET_ITEMS), payload: { error: getVisibleErrorMessage(error) } });
 ```
 
-Never read `error.response.data.data.message` directly (`get(error, 'response.data.data.message')`, optional chaining, local `notifyError`) — the error text for a toast, a redux `FAILURE` payload or inline UI always comes from `getErrorMessage` / `getVisibleErrorMessage`; the status from `getErrorStatus`.
+Never read `error.response.data.data.message` directly (`get(error, 'response.data.data.message')`, optional chaining, local `notifyError`) — the error text for a toast, a redux `FAILURE` payload or inline UI always comes from `getErrorMessage` / `getVisibleErrorMessage`; the status from `getErrorStatus` (`helpers/errorStatus`).
 
 - Sign-in actions (`authAction.js`) use `getErrorMessage`, not `getVisibleErrorMessage` — there is no session to end silently there.
 - RTK thunks reject with a string: `rejectWithValue(getErrorMessage(error))` with `rejectValue: string`, never the raw AxiosError.
@@ -130,7 +133,7 @@ The sign-in requests of the Connect Claude page. `postMgmtMcpLogin` and `postMgm
 
 ### `helpers/componentsWrappers.tsx`
 
-Default export `ErrorBoundary` — the same class boundary as THT-myAccount and THT-applicant. A crashed subtree is replaced with the secondary *Something went wrong.* text and the error goes to `reportBoundaryError`.
+Default export `ErrorBoundary` — the same class boundary as THT-myAccount and THT-applicant. A crashed subtree is replaced with the secondary *Something went wrong.* text and the error goes to `reportBoundaryError` from `helpers/monitoring`.
 
 | Prop | Purpose |
 |------|---------|
@@ -152,9 +155,29 @@ import ErrorBoundary from 'helpers/componentsWrappers';
 </ErrorBoundary>
 ```
 
-### `helpers/errorReporting.ts`
+---
 
-`reportBoundaryError(error, info)` — the single entry point for errors caught by `ErrorBoundary`. It only logs in development for now; an error monitoring service (Sentry or equivalent) plugs in here.
+## Monitoring (`helpers/monitoring/`)
+
+Error monitoring behind a vendor-neutral facade; Sentry is the first provider (project `management-react`, sc-49156), ported from THT-myAccount. Errors only: no tracing, no session replay. Without `VITE_SENTRY_DSN` at build time no Sentry provider is registered and the SDK is dropped from the bundle, so staging sends nothing. Full description: THT-docs `docs/monitoring/sentry-management.md`.
+
+Import from `helpers/monitoring` only. `@sentry/*` is an ESLint error outside `helpers/monitoring/providers/`.
+
+| Export | Purpose |
+|--------|---------|
+| `reportApiError(error)` | Called by the `ClientApi` response interceptor only: reports status ≥ 500 and network failures while the browser is online, grouped by normalized endpoint, throttled per endpoint and status |
+| `reportHttpFailure(error, { method, url, status })` | For raw `fetch` calls that bypass `ClientApi` (token refresh in `tokenManager.ts`); `status` is a number or `NETWORK_FAILURE` |
+| `reportBoundaryError(error, info)` | Called by `ErrorBoundary` only |
+| `setMonitoringUser`, `clearMonitoringUser` | Driven by `hooks/useMonitoringContext` (mounted through `views/App/MonitoringContext` in `AppComponent`) and `tokenManager.clearSession()`; do not call them from features |
+
+Rules:
+- Do not report what `ClientApi` already reports: an axios error in a `catch` is never reported again. `handleError` and `showError` do not report.
+- Expected states are not errors: 4xx, 419, validation, cancellation. They never reach Sentry.
+- Never put emails, names, tokens or URLs with query strings into tags, extra or messages — use ids. The user context is `user.id`, the `role` tag (`management` / `user`) and the `company_id` / `company_group_id` tags from the route. `monitoring/scrub.ts` is a safety net, not permission.
+- Initialisation is the first import of `src/index.tsx` (`helpers/monitoring/init`); do not initialise anywhere else.
+- There is no `stale_build` branch: the app has no `React.lazy` or dynamic `import()`. Port it from THT-myAccount together with the first lazy import.
+- The off switch is a disabled client key in Sentry, not a flag in code: after a 401 or 403 from Sentry the transport (`providers/sentryTransport.ts`) sends nothing for that DSN for one hour, remembered in `localStorage` under `monitoring:sentry-rejected`.
+- A new provider is a file in `providers/` plus a line in `createMonitoringProviders()` (`config.ts`); application code does not change.
 
 ---
 
@@ -283,6 +306,7 @@ To let the next call start at once (for example when the user leaves a step), se
 | `useBillingServices` | `hooks/useBillingServices.ts` | Current company billing features |
 | `useLanguageChange` | `hooks/useLanguageChange.ts` | Language/locale switching |
 | `useResendCooldown` | `hooks/useResendCooldown.ts` | *Send again* lock counted from an absolute deadline: `{ isCoolingDown, secondsLeft, start(seconds?), reset }` |
+| `useMonitoringContext` | `hooks/useMonitoringContext.ts` | Sends the signed-in user id, role and company / company group of the route to monitoring; mounted once through `views/App/MonitoringContext` — do not call it elsewhere |
 | `useDisablePreviousDates` | `hooks/useDisablePreviousDates.ts` | `disabledDate` for `templates/DatePicker`: `(current: Dayjs) => boolean` that blocks days before today (or before the given `Dayjs`) |
 
 For Redux-specific hooks, also check `store/slices/<domain>/hooks/` if one exists.
