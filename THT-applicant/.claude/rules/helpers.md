@@ -230,6 +230,7 @@ Links between the candidate's to-do list and a recorded interview (`recorded_v1`
 
 - `buildInterviewHref(item)` — `/interview/<uuid>`, with `?from=to-do` only for a `recorded_v1` item
 - `isFromToDo(query)` — the page was opened from the to-do list (`from=to-do`)
+- `isToDoInterviewUnassigned(interview)` — the recruiter unassigned the interview (`unassigned_at` is set; legacy and `recorded_v1` alike). `SelectToDoListComponent` leaves such items out of the cards, the title and the no tasks / all done check (sc-49653)
 - `buildToDoListHref(candidateHash)` — `/select-to-do/<hash>`, the candidate's to-do list; the interview store wraps it in `selectToDoListHref`, which is `null` unless the candidate came from the to-do list and the root has `candidate_url_query_string` (the header **To-do list** and the footer **Go to To-Do List**, sc-49633)
 
 ### `helpers/object.ts`
@@ -532,6 +533,7 @@ Multipart upload of saved takes, one at a time: `createUpload`, presigned parts 
 |--------|---------|
 | `buildInterviewHref(item)` | `/interview/<uuid>`, with `?from=to-do` for a `recorded_v1` item only (the to-do list) |
 | `isFromToDo(query)` | The query has `from=to-do` (also among repeated values): the screens show the back link to the to-do list |
+| `isToDoInterviewUnassigned(interview)` | The to-do item has an `unassigned_at` (ISO string; the backend keeps unassigned interviews in `/api/to-do/candidate` with empty `interview_questions`): the to-do list hides it and does not count it as a task |
 | `getToDoInterviewProgress(interview)` | `{ answered, complete, count }` of a to-do item: a `recorded_v1` item is complete only when `completed` (after submit) and counts rows with an `answer_url` before that; a legacy item is complete when every row has an `answer_url` |
 | `toQuestionAttachments(attachments)` | `QuestionAttachment[]` (`key`, `name`, `contentType`, `url`) of the attachments that have a `download_url`; name `Attachment` when blank |
 | `isImageAttachment(attachment)` / `getAttachmentTypeLabel(attachment)` | `image/*` / `PDF`, `PNG`… from the extension or the content type (at most 5 letters), else `File` |
@@ -567,7 +569,7 @@ Signed URLs are used as given, because the `?t=` of `nocacheUrl` breaks the sign
 | `useChoiceAnswer(question)` | A multiple choice answer: `ChoiceAnswer` (`acceptedOptionId`, `final`, `waiting`, `saving`, `restoring`, `restoreFailed`, `error`, `save(optionId)`, `retryRestore`); when the question already has an answer revision it does not know, reads the answers to show the option chosen before |
 | `useAnswerReads()` (default export) | `{ read, reading }`: `GET /answers` into the slice, one read at a time per Redux store; a read asked for while one runs makes it read again, `read()` resolves `false` when the read failed or the scope changed |
 | `useServerUploadPoll(active, refresh)` | Calls `refresh` every `SERVER_UPLOAD_POLL_MS` (10 s) while `active` |
-| `useInterviewLinkCheck(uuid, checkId)` | `checking`, then `recorded` or `not_recorded` from a client read of the root; used when the SSR settings read failed (`InterviewLinkCheck`) |
+| `useInterviewLinkCheck(uuid, checkId)` | `{ result, unavailable, retry }` from a client read of the root, used when the SSR settings read failed (`InterviewLinkCheck`): `result` is `checking`, then `recorded` for a `recorded_v1` root, `unavailable` for a legacy root whose `availability` is not `available` (`unavailable` is then `{ reason, presentation }`, else `null`), `not_recorded` for an `available` legacy root or a read that fails for good, `failed` for a transient read error (`retry` reads again) |
 
 ### Test fakes (`src/test/recordedInterviewFakes.ts`)
 jsdom has no `MediaRecorder`, `getUserMedia`, `AudioContext` or `URL.createObjectURL`. `installMediaFakes()` stubs all of them plus media `play` / `pause` / `load` and returns `{ mediaDevices, restore }`; with it come `FakeMediaStream`, `FakeMediaStreamTrack`, `FakeMediaRecorder`, `FakeAudioContext`, `setFakeMicAmplitude`, `createFakeStream`, `createFakeChunk`, `mediaError(name)`, `FAKE_MIC`, `FAKE_CAMERA` and `installFakeClock()`. Use them instead of stubbing inline.
