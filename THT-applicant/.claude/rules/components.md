@@ -163,7 +163,7 @@ The candidate's recorded answers of the one-way interview redesign (`flow: 'reco
 components/pages/
   RecordedInterview/        ← live page: provides liveInterviewApi, loads the root, CandidateFlowLayout (back link to the to-do list, progress, HeaderActions)
   InterviewPreview/         ← /interview-preview: handshake with the myAccount builder, createPreviewApi, "Preview: nothing is saved" chip
-  InterviewLinkCheck/       ← reads the root in the browser when the SSR settings read failed, then RecordedInterview or today's invalid-link page
+  InterviewLinkCheck/       ← reads the root in the browser when the SSR settings read failed, then RecordedInterview, the unavailable screen (UnavailableStatus) for a legacy link that is not available, or today's invalid-link page
 components/views/RecordedInterview/
   RecordedInterviewFlow.tsx ← one screen at a time, by the slice's InterviewScreen
   constants.ts              ← LOADING_TITLE, SAVE_AND_FINISH_LATER, SAVED_SCREEN
@@ -178,7 +178,7 @@ components/views/RecordedInterview/
     MultipleChoiceQuestion/
     QuestionMedia/          ← question video and attachments (AttachmentList, ImageLightbox)
     ReviewScreen/           ← review before submit (ReviewRow, ReviewPlayer, useReviewRows)
-    StatusScreens/          ← unavailable, past due, saved, upload failed, confirmation (statusTexts.ts)
+    StatusScreens/          ← unavailable, past due, saved, upload failed, confirmation (statusTexts.ts); components/UnavailableStatus is the unavailable screen by reason, also used by InterviewLinkCheck
   hooks/
     useFlowProgress.ts      ← progress segments and scroll key for CandidateFlowLayout
     useUploadFailureGate.ts ← opens the upload failed screen from welcome, prep intro, question or review when an upload failed and the slice is not busy
