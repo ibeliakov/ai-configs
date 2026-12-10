@@ -161,7 +161,7 @@ The candidate's recorded answers of the one-way interview redesign (`flow: 'reco
 
 ```
 components/pages/
-  RecordedInterview/        ← live page: provides liveInterviewApi, loads the root, CandidateFlowLayout (back link to the to-do list, progress, HeaderActions)
+  RecordedInterview/        ← live page: provides liveInterviewApi, loads the root, InterviewLayout (back link to the to-do list, progress, HeaderActions)
   InterviewPreview/         ← /interview-preview: handshake with the myAccount builder, createPreviewApi, "Preview: nothing is saved" chip
   InterviewLinkCheck/       ← reads the root in the browser when the SSR settings read failed, then RecordedInterview, the unavailable screen (UnavailableStatus) for a legacy link that is not available, or today's invalid-link page
 components/views/RecordedInterview/
@@ -170,6 +170,7 @@ components/views/RecordedInterview/
   components/
     slots.types.ts          ← props of the screen groups
     InterviewProviders/     ← take store (memory store in the preview), upload queue, camera and microphone
+    InterviewLayout/        ← CandidateFlowLayout inside the providers: HeaderActions in the top bar, the back link hidden while useKeepTabOpen()
     HeaderActions/          ← upload status and Save and finish later in the top bar
     EntryScreens/           ← welcome, privacy
     SetupScreens/           ← format choice, device check
