@@ -224,6 +224,14 @@ Formatting utilities (number, currency, display values).
 - `getCompensation({ min, max, currency })` — `$50,000.00 - $70,000.00`, a single bound, or `Not specified`
 - `getLocationShort({ city, state, country })` — `city, state, Country name`
 
+### `helpers/recordedInterview/toDoEntry.ts`
+
+Links between the candidate's to-do list and a recorded interview (`recorded_v1`).
+
+- `buildInterviewHref(item)` — `/interview/<uuid>`, with `?from=to-do` only for a `recorded_v1` item
+- `isFromToDo(query)` — the page was opened from the to-do list (`from=to-do`)
+- `buildToDoListHref(candidateHash)` — `/select-to-do/<hash>`, the candidate's to-do list; the interview store wraps it in `selectToDoListHref`, which is `null` unless the candidate came from the to-do list and the root has `candidate_url_query_string` (the header **To-do list** and the footer **Go to To-Do List**, sc-49633)
+
 ### `helpers/object.ts`
 
 Object manipulation utilities.
