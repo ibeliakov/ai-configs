@@ -457,6 +457,7 @@ Rules:
 | `PRIVACY_POLICY_URL` | The privacy policy link of the welcome screen |
 | `formatQuestionCount(count)` | `1 question` / `3 questions` |
 | `formatProgress(answered, total)` | `2 of 5 answered` |
+| `formatQuestionNumber(questionNumber)` | `question 2` with a no-break space, so the number never wraps onto its own line |
 | `formatEstimatedTime(seconds)` | `About 4 minutes` (minutes rounded up); `null` for an empty, zero or negative value |
 | `formatDueDate(dueAt, timeZone?)` | `Dec 21, 2026` in the zone (through `toTimeZone`); `null` for an empty or invalid value |
 | `formatSender(presentation, separator)` | Recruiter and company joined by `separator`, one of them when the other is empty or both are the same |
