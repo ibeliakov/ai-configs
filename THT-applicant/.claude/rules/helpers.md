@@ -275,6 +275,15 @@ import {
 - `detectMediaAccessPlatform(userAgent?)` — `{ browser, os, mobile }`: `browser` is `chrome` (also Edge, Opera, Brave), `firefox`, `safari_mac`, `safari_ios`, `ios_other`, `android` or `other`; `os` is `mac`, `windows` or `other`
 - `getSystemPrivacySteps(devices, userAgent?)` — the system privacy settings steps for `camera`, `microphone` or `both`: macOS, Windows, or generic steps for any other OS; the recorded interview adds them to its blocked topic on a Mac or a Windows computer
 
+### `helpers/analyzeVideoAudio.ts`
+
+Sound check of the legacy one-way interview recording (`WebcamCapture`). It reads the local recording, never a storage URL: the storage host redirects to CloudFront without CORS for the applicant.
+
+- `analyzeVideoAudio(media: Blob, sampleDuration = 3)` — plays the first seconds of the recording through a zero-gain Web Audio graph (a `muted` element would feed the analyser silence) and resolves `{ hasAudio, maxVolume }`, the loudest average of the analyser's byte frequency bins (0–255). Rejects when nothing was measured: playback refused, audio context not running, load error, no samples, or no result within `sampleDuration + 5` seconds. Call it inside the click handler, before any `await`: Safari needs the gesture to play with sound
+- `measureRecordedVolume(recording, liveVolume, sampleDuration = 3)` — the level for the *No sound* (0) / *Very quiet* (< 20) dialogs: file 0 → 0, otherwise `max(file, live)`; without a recording or when the analysis fails → `liveVolume` plus a `sound_check_failed` monitoring breadcrumb. Never rejects
+
+The recording comes from `useSaveVideoStreamAWS().getRecordedBlob()` (all chunks of the last take, `null` after `resetRecording` / `startRecording`). The recorded-interview flow uses `helpers/recordedInterview/soundAnalysis.ts` instead (dBFS levels of the live microphone).
+
 ### `helpers/clipboard.ts`
 
 `copyToClipboard(text)` — Clipboard API with a `textarea` + `execCommand('copy')` fallback for WebViews; resolves to `true` when copied.
