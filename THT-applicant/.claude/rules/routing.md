@@ -81,6 +81,13 @@ Preview as candidate from the myAccount interview builder. `pages/interview-prev
 
 Without a session, or without a stored body and an opener or origin, it says to open the preview from the builder. The flow runs on `createPreviewApi(body)`; nothing is sent to the candidate API.
 
+## `/integrity-first-report/[report_key]`
+The Integrity First report link that iCIMS receives (sc-49984). The page has a plain `getServerSideProps` (no `wrapper`, no `initAuthTokenOnPageLoad`, so no applicant token and no device tracking); the decision is in `page_helpers/integrityFirstReportPage.ts`:
+
+- `resolveIntegrityFirstReportPage(reportKey, getMyAccountOrigin())`: a numeric key is a legacy id link and gets a 307 to `<myAccount origin>/integrity-first-report/<id>`, where the user signs in and the report is read with Bearer; a numeric key without a myAccount origin is an error, reported to Sentry; any other key is a hash.
+- A hash is read on the server with `getIntegrityFirstReportByHash(hash, relay)`; the browser makes no API call, and `/api/candidate/report` is not in `apiPathList.ts`. `toIntegrityFirstReportProps` keeps only the fields the page renders: `report`, `unavailable` (API 400, 401, 403, 404, 410 or an empty body; the response status is set to 404) or `error` (reported with `reportServerError`).
+- `next.config.js` sends `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex` for the route; `monitoring/scrub.ts` masks the key (`TOKEN_ROUTES`).
+
 ## Special Next.js files
 
 | File | Purpose | Rule |

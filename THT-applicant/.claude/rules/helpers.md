@@ -22,6 +22,8 @@ const response = await ClientApi.get<ApiResponse<JobPostApplicationForm>>('/api/
 const response = await ClientApi.post('/api/...', body);
 ```
 
+The applicant token is a module global: on the server one process shares it between visitors, set by the last `initAuthTokenOnPageLoad`. A request that must not carry it (an anonymous read by a link key) passes `withoutAccessToken: true`: no `X-Access-Token` header and no refresh-and-retry on a 401 (sc-49984).
+
 ### `helpers/deviceId.ts`
 
 `DEVICE_ID` — value of the `DeviceID` header sent by `ClientApi`. In the browser it is read from `localStorage['DeviceID']`; when missing, a `uuid` v4 is generated and stored there. On the server it is `00000000-0000-0000-0000-000000000000`. Do not change the `'DeviceID'` key.
@@ -73,6 +75,7 @@ Feature-specific API functions. Use these instead of calling ClientApi directly 
 | `assessmentSittingApi.ts` | Monitored assessment sitting (THT-docs `docs/api/assessment-monitoring.md` §6): `openSittingAPI`, `verifyTurnstileAPI`, `setupSittingAPI`, `newPairingCodeAPI`, `heartbeatSittingAPI`, `sendSittingEventsAPI`, `uploadSittingSnapshotAPI` (multipart with an explicit `multipart/form-data` header), `closeSittingAPI`; `closeSittingOnUnloadAPI` and `sendSittingEventsOnUnloadAPI` for a hidden page or `pagehide` (keepalive `fetch`, `sendBeacon` fallback) |
 | `assessmentPairingApi.ts` | Paired-phone page (same contract, §8): `checkPairingCodeAPI`, `claimPairingCodeAPI`, `phoneHeartbeatAPI`, `phoneContinueAPI`; `phoneHeartbeatOnHideAPI` sends `visible: false` on hide / `pagehide` the same unload-safe way |
 | `recordedInterviewApi.ts` | Candidate side of the one-way interview redesign (THT-docs `docs/api/recorded-interviews.md`, base path `/api/candidate/recorded-interviews`, URLs `PATH_API_RECORDED_INTERVIEW*` in `constants/apiUrl.ts`). `CandidateInterviewApi` is the interface the screens use (`readRoot`, `readAnswers`, `setFormat`, `startQuestion`, `createAttempt`, `rejectAttempt`, `createUpload`, `presignParts`, `listParts`, `completeUpload`, `putPart`, `saveAnswer`, `retryProcessing`, `submit`, `logActivity`, `readPrivacyAccepted`, `acceptPrivacy`); `liveInterviewApi` implements it on `ClientApi` and returns the envelope's `data`. Every write to `/api/candidate/recorded-interviews` (the methods from `setFormat` to `logActivity`, except the read `listParts` and `putPart`) takes `CandidateIds` (`interview_uuid`, `assignment_id`, `submission_id`) and a body with a `request_id`. Three methods are outside that rule and take neither: `readPrivacyAccepted(uuid)` reads `privacy_policy_viewed` from `GET /api/candidate/interview/settings`, `acceptPrivacy(candidateUrlQueryString)` sends only `candidate_url_query_string` to `PUT /api/privacy-policy-notice`, and `putPart(url, headers, blob)` sends a presigned S3 part with `XMLHttpRequest`, not `ClientApi` (only the given URL, headers and blob: anything added breaks the signed request), and resolves with the ETag without quotes; it rejects when the status is not 2xx, the ETag is missing or the upload makes no progress for `PART_UPLOAD_STALL_MS` (30 s). Only the page `components/pages/RecordedInterview` (which provides it) and `useInterviewLinkCheck` import `liveInterviewApi`; everything below the page takes the API from `useInterviewApi()`, so the preview page can provide `createPreviewApi` instead |
+| `integrityFirstReportApi.ts` | `getIntegrityFirstReportByHash(hash, relay)` — `GET /api/candidate/report?hash=<hash>` with `withoutAccessToken`, from `getServerSideProps` only (sc-49984); resolves with `{ report }` or `{ status, error }` and never throws |
 
 Requests from the browser go through the same-origin proxy `pages/api/[...all].ts`, so a relative `/api/...` URL also works for `navigator.sendBeacon`.
 
@@ -151,6 +154,8 @@ When you need a regex — check `regexp.tsx` first. If it doesn't exist, add it 
 Date patterns: `dateOnlyRegexp` (`YYYY-MM-DD` without time), `dateTimeWithOffsetRegexp` (date-time ending with `Z` or a `±hh:mm` offset).
 
 `htmlTagRegexp` — one HTML tag, `/<[^>]*>/g`, the same pattern as the backend `removeHtmlTags`. It is global, so use it with `replace`, not `test`; for stripping go through `stripHtmlTags` in `string.ts`.
+
+`digitsOnlyRegexp` — a string of digits only, `/^\d+$/` (a numeric id in a path segment).
 
 `takeKeyRegexp` — a take key `<uuid>:<questionId>:<attemptId>` of the recorded interview take store, `/^.+:(-?\d+):(\d+)$/`; the question id may be negative (the unsaved questions of a preview). Read a key through `parseTakeKey` in `recordedInterview/takeStore.ts`.
 
@@ -331,6 +336,8 @@ Rules:
 Host names of the career site. Everything emitted outwards (canonical link, sitemap `<loc>`, robots.txt) goes through `getCanonicalHost` / `getCanonicalOrigin`, which map the legacy `discoveredats.com` host to `discovered.ai`.
 
 `getJobDetailsRedirectUrl({ host, isProd, jobId, jobUrl, query })` — where a job page opened on a wrong subdomain should go, or `null` (sc-47791). The target host comes from the job's `job_url`; the path and the original query string are kept. `null` when the target is the requested host, when on production the target is not a direct subdomain of `discovered.ai`, when the job's company has no subdomain (`job_url` points at `applicant` or has an empty subdomain part), or when `job_url` is missing. Non-production: the same host with `?subdomain=` replaced, and only when the host name has the `applicant` part (`tht-applicant-stage.herokuapp.com`), so `localhost` never redirects.
+
+`getMyAccountOrigin()` — the origin of `NEXT_PUBLIC_MYACCOUNT_DOMAIN` (quotes around the value are dropped), or `null` when it is missing or not an `http(s)` URL. Use it for every link or redirect into myAccount.
 
 ### `helpers/ipAccess/`
 
