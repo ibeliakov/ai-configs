@@ -211,6 +211,10 @@ const summary = summarizeDeadline(draft);
 - The summary is one line cut with an ellipsis, the full text in its `title` attribute (a plain row's summary wraps). Summary helpers of the builder rows (`helpers/recordedInterviews/interviewSettings.ts`): `summarizeStyleAndFormats(draft)` and `summarizeDeadline(draft)` return `{ text, invalid }`, `summarizeIntroOutro(draft)` a string.
 - Every row has a top border, the first one included.
 
+### Integrity First result — `templates/IntegrityFirstResult`
+
+The body of an Integrity First report: the overall result and the four scales (high risk in red), then Business Impact, or Disclosures when the overall result is high. Props: `summary` (`IntegrityFirstSummary` from `interfaces/integrityFirstReport`, or `null`: no scales, only the empty Business Impact box, as the modal always showed). Used by the candidate's Detailed Summary modal (`templates/IntegrityScore/DetailedSummary`) and the `/integrity-first-report/:id` page (`views/IntegrityFirstReport`, sc-49984); render a report through it, not a copy.
+
 ### Status chip — `templates/StatusPill`
 
 A coloured status badge used across the app (reporting, scheduling links, users, template tiles, the one-way interview card).
