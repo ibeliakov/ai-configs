@@ -289,6 +289,10 @@ Sound check of the legacy one-way interview recording (`WebcamCapture`). It read
 
 The recording comes from `useSaveVideoStreamAWS().getRecordedBlob()` (all chunks of the last take, `null` after `resetRecording` / `startRecording`). The recorded-interview flow uses `helpers/recordedInterview/soundAnalysis.ts` instead (dBFS levels of the live microphone).
 
+### `helpers/mediaPlayback.ts`
+
+Helpers of the candidate `AudioPlayer` (template). `toPlaybackMs(seconds)` — a media `duration` in whole ms, `null` for `Infinity`, `NaN`, 0 or a negative value (a `MediaRecorder` WebM blob in Chrome reports `Infinity`). `clampPlaybackMs(ms, durationMs)` — rounds and keeps the position inside 0…length. `keySeekTarget(key, currentMs, durationMs)` — the slider position for ArrowLeft/ArrowDown (−`SEEK_STEP_MS`, 5 s), ArrowRight/ArrowUp (+5 s), Home and End, `null` for other keys or an unknown length. `formatPlaybackTime(currentMs, durationMs, separator = ' / ')` — `0:01 / 0:05` through `formatClock`; pass `' of '` for `aria-valuetext`.
+
 ### `helpers/clipboard.ts`
 
 `copyToClipboard(text)` — Clipboard API with a `textarea` + `execCommand('copy')` fallback for WebViews; resolves to `true` when copied.
